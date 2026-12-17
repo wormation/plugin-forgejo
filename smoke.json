@@ -1,0 +1,55 @@
+{
+  "format": 1,
+  "variables": {},
+  "flows": [
+    {
+      "key": "b54a3d92-317b-4817-b8f8-d9f329d8f529",
+      "name": "Forgejo · get repository",
+      "credentials": [
+        {
+          "type": "forgejoApi",
+          "name": "Forgejo smoke account"
+        }
+      ],
+      "settings": {
+        "tags": [
+          "node-smoke-test"
+        ]
+      },
+      "definition": {
+        "edges": [
+          {
+            "from": "start",
+            "to": "read"
+          }
+        ],
+        "nodes": [
+          {
+            "id": "start",
+            "type": "trigger.start",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "config": {}
+          },
+          {
+            "id": "read",
+            "type": "tenantpkg.forgejo.forgejo.repository@0.1.0:b7380174f35374221638c2ae81cbfabebc33dd2b51317debd55cca34ff5bd30e",
+            "position": {
+              "x": 270,
+              "y": 0
+            },
+            "config": {
+              "operation": "repository",
+              "credential": "rustmation:credential:0",
+              "baseUrl": "https://git.example.org/forge",
+              "owner": "{{ $json.owner }}",
+              "repository": "{{ $json.repository }}"
+            }
+          }
+        ]
+      }
+    }
+  ]
+}
