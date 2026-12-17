@@ -1,0 +1,12 @@
+id = "forgejo"
+version = "0.1.0"
+kinds = ["forgejo.repository"]
+hosts = []
+tenant_hosts = true
+http_credential = true
+icon = "brand:forgejo"
+protocol = "0.3.0"
+
+[execution."forgejo.repository"]
+automatic_retry = true
+requires = ["expressions", "http", "required-http-credential", "forgejo-api", "binary-download", "download-envelope"]
