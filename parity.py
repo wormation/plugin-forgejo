@@ -591,4 +591,14 @@ if __name__ == "__main__":
     sys.dont_write_bytecode = True
     import integration
 
-    check(integration, args)
+    version = json.loads(args.bundle.read_bytes())["manifest"]["version"]
+    if version == "1.0.0":
+        if args.migration or args.marketplace:
+            parser.error(
+                "Use a published package for migration or Marketplace verification"
+            )
+        import guided_cases
+
+        guided_cases.check(integration, args, save_and_reopen, run_draft)
+    else:
+        check(integration, args)

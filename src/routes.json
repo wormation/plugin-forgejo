@@ -1,0 +1,420 @@
+{
+  "issues": {
+    "id": "issueListIssues",
+    "kind": "forgejo.repository",
+    "resource": "issues",
+    "method": "GET",
+    "path": "/repos/{owner}/{repo}/issues",
+    "collection": "[]",
+    "status": [
+      200
+    ],
+    "query": {
+      "state": {
+        "enum": [
+          "closed",
+          "open",
+          "all"
+        ],
+        "type": "string"
+      },
+      "labels": {
+        "type": "string"
+      },
+      "q": {
+        "type": "string"
+      },
+      "type": {
+        "enum": [
+          "issues",
+          "pulls"
+        ],
+        "type": "string"
+      },
+      "milestones": {
+        "type": "string"
+      },
+      "since": {
+        "type": "string",
+        "format": "date-time"
+      },
+      "before": {
+        "type": "string",
+        "format": "date-time"
+      },
+      "created_by": {
+        "type": "string"
+      },
+      "assigned_by": {
+        "type": "string"
+      },
+      "mentioned_by": {
+        "type": "string"
+      },
+      "page": {
+        "type": "integer"
+      },
+      "limit": {
+        "type": "integer"
+      },
+      "sort": {
+        "enum": [
+          "relevance",
+          "latest",
+          "oldest",
+          "recentupdate",
+          "leastupdate",
+          "mostcomment",
+          "leastcomment",
+          "nearduedate",
+          "farduedate"
+        ],
+        "type": "string",
+        "default": "latest"
+      }
+    }
+  },
+  "createIssue": {
+    "id": "issueCreateIssue",
+    "kind": "forgejo.repository",
+    "resource": "issues",
+    "method": "POST",
+    "path": "/repos/{owner}/{repo}/issues",
+    "collection": "",
+    "status": [
+      201
+    ],
+    "query": {}
+  },
+  "pullRequests": {
+    "id": "repoListPullRequests",
+    "kind": "forgejo.repository",
+    "resource": "pulls",
+    "method": "GET",
+    "path": "/repos/{owner}/{repo}/pulls",
+    "collection": "[]",
+    "status": [
+      200
+    ],
+    "query": {
+      "state": {
+        "enum": [
+          "open",
+          "closed",
+          "all"
+        ],
+        "type": "string",
+        "default": "open"
+      },
+      "sort": {
+        "enum": [
+          "oldest",
+          "recentupdate",
+          "recentclose",
+          "leastupdate",
+          "mostcomment",
+          "leastcomment",
+          "priority"
+        ],
+        "type": "string"
+      },
+      "milestone": {
+        "type": "integer",
+        "format": "int64"
+      },
+      "labels": {
+        "type": "array",
+        "items": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "collectionFormat": "multi"
+      },
+      "poster": {
+        "type": "string"
+      },
+      "base": {
+        "type": "string"
+      },
+      "head": {
+        "type": "string"
+      },
+      "page": {
+        "minimum": 1,
+        "type": "integer",
+        "default": 1
+      },
+      "limit": {
+        "minimum": 0,
+        "type": "integer"
+      }
+    }
+  },
+  "pullRequest": {
+    "id": "repoGetPullRequest",
+    "kind": "forgejo.repository",
+    "resource": "pulls",
+    "method": "GET",
+    "path": "/repos/{owner}/{repo}/pulls/{index}",
+    "collection": "",
+    "status": [
+      200
+    ],
+    "query": {}
+  },
+  "repository": {
+    "id": "repoGet",
+    "kind": "forgejo.repository",
+    "resource": "repositories",
+    "method": "GET",
+    "path": "/repos/{owner}/{repo}",
+    "collection": "",
+    "status": [
+      200
+    ],
+    "query": {}
+  },
+  "userCurrentListRepos": {
+    "id": "userCurrentListRepos",
+    "kind": "forgejo.repository",
+    "resource": "repositories",
+    "method": "GET",
+    "path": "/user/repos",
+    "collection": "[]",
+    "status": [
+      200
+    ],
+    "query": {
+      "page": {
+        "type": "integer"
+      },
+      "limit": {
+        "type": "integer"
+      },
+      "order_by": {
+        "enum": [
+          "name",
+          "id",
+          "newest",
+          "oldest",
+          "recentupdate",
+          "leastupdate",
+          "reversealphabetically",
+          "alphabetically",
+          "reversesize",
+          "size",
+          "reversegitsize",
+          "gitsize",
+          "reverselfssize",
+          "lfssize",
+          "moststars",
+          "feweststars",
+          "mostforks",
+          "fewestforks"
+        ],
+        "type": "string"
+      }
+    }
+  },
+  "repoSearch": {
+    "id": "repoSearch",
+    "kind": "forgejo.repository",
+    "resource": "repositories",
+    "method": "GET",
+    "path": "/repos/search",
+    "collection": "data",
+    "status": [
+      200
+    ],
+    "query": {
+      "q": {
+        "type": "string"
+      },
+      "topic": {
+        "type": "boolean"
+      },
+      "includeDesc": {
+        "type": "boolean"
+      },
+      "uid": {
+        "type": "integer",
+        "format": "int64"
+      },
+      "priority_owner_id": {
+        "type": "integer",
+        "format": "int64"
+      },
+      "team_id": {
+        "type": "integer",
+        "format": "int64"
+      },
+      "starredBy": {
+        "type": "integer",
+        "format": "int64"
+      },
+      "private": {
+        "type": "boolean"
+      },
+      "is_private": {
+        "type": "boolean"
+      },
+      "template": {
+        "type": "boolean"
+      },
+      "archived": {
+        "type": "boolean"
+      },
+      "mode": {
+        "type": "string"
+      },
+      "exclusive": {
+        "type": "boolean"
+      },
+      "sort": {
+        "enum": [
+          "alpha",
+          "created",
+          "updated",
+          "size",
+          "git_size",
+          "lfs_size",
+          "id",
+          "stars",
+          "forks"
+        ],
+        "type": "string"
+      },
+      "order": {
+        "enum": [
+          "asc",
+          "desc"
+        ],
+        "type": "string"
+      },
+      "page": {
+        "type": "integer"
+      },
+      "limit": {
+        "type": "integer"
+      }
+    }
+  },
+  "file": {
+    "id": "repoGetRawFile",
+    "kind": "forgejo.repository",
+    "resource": "code",
+    "method": "GET",
+    "path": "/repos/{owner}/{repo}/raw/{filepath}",
+    "collection": "",
+    "status": [
+      200
+    ],
+    "query": {
+      "ref": {
+        "type": "string"
+      }
+    }
+  },
+  "ListActionRuns": {
+    "id": "ListActionRuns",
+    "kind": "forgejo.repository",
+    "resource": "actions",
+    "method": "GET",
+    "path": "/repos/{owner}/{repo}/actions/runs",
+    "collection": "workflow_runs",
+    "status": [
+      200
+    ],
+    "query": {
+      "page": {
+        "type": "integer"
+      },
+      "limit": {
+        "type": "integer"
+      },
+      "event": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "status": {
+        "type": "array",
+        "items": {
+          "enum": [
+            "unknown",
+            "waiting",
+            "running",
+            "success",
+            "failure",
+            "cancelled",
+            "skipped",
+            "blocked"
+          ],
+          "type": "string"
+        }
+      },
+      "run_number": {
+        "type": "integer",
+        "format": "int64"
+      },
+      "head_sha": {
+        "type": "string"
+      },
+      "ref": {
+        "type": "string"
+      },
+      "workflow_id": {
+        "type": "string"
+      }
+    }
+  },
+  "repoGetLatestRelease": {
+    "id": "repoGetLatestRelease",
+    "kind": "forgejo.repository",
+    "resource": "releases",
+    "method": "GET",
+    "path": "/repos/{owner}/{repo}/releases/latest",
+    "collection": "",
+    "status": [
+      200
+    ],
+    "query": {}
+  },
+  "repoListReleaseAttachments": {
+    "id": "repoListReleaseAttachments",
+    "kind": "forgejo.repository",
+    "resource": "releases",
+    "method": "GET",
+    "path": "/repos/{owner}/{repo}/releases/{id}/assets",
+    "collection": "[]",
+    "status": [
+      200
+    ],
+    "query": {}
+  },
+  "userGetCurrent": {
+    "id": "userGetCurrent",
+    "kind": "forgejo.repository",
+    "resource": "account",
+    "method": "GET",
+    "path": "/user",
+    "collection": "",
+    "status": [
+      200
+    ],
+    "query": {}
+  },
+  "issueCreateComment": {
+    "id": "issueCreateComment",
+    "kind": "forgejo.comments",
+    "resource": "comments",
+    "method": "POST",
+    "path": "/repos/{owner}/{repo}/issues/{index}/comments",
+    "collection": "",
+    "status": [
+      201
+    ],
+    "query": {}
+  }
+}

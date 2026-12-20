@@ -1,6 +1,6 @@
 id = "forgejo"
-version = "0.2.0"
-kinds = ["forgejo.repository"]
+version = "1.0.0"
+kinds = ["forgejo.repository", "forgejo.comments"]
 hosts = []
 tenant_hosts = true
 http_credential = true
@@ -8,5 +8,9 @@ icon = "brand:forgejo"
 protocol = "0.3.0"
 
 [execution."forgejo.repository"]
-automatic_retry = true
-requires = ["expressions", "http", "required-http-credential", "forgejo-api", "binary-download", "download-envelope"]
+automatic_retry = false
+requires = ["expressions", "http", "required-http-credential", "forgejo-api", "dependent-choices", "binary-download", "download-envelope", "lookup:repositories:repo", "lookup:branches:ref:repo", "lookup:labels:labels:repo", "lookup:labelIds:labelId:repo"]
+
+[execution."forgejo.comments"]
+automatic_retry = false
+requires = ["expressions", "http", "required-http-credential", "forgejo-api", "batch", "lookup:repositories:repo"]

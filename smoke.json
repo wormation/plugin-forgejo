@@ -3,50 +3,382 @@
   "variables": {},
   "flows": [
     {
-      "key": "b54a3d92-317b-4817-b8f8-d9f329d8f529",
-      "name": "Forgejo · get repository",
+      "key": "57406a6a-751a-5e16-8acc-77ac2a41ad98",
+      "name": "Forgejo · Triage open issues",
+      "settings": {
+        "tags": [
+          "node-smoke-test"
+        ]
+      },
       "credentials": [
         {
           "type": "forgejoApi",
           "name": "Forgejo smoke account"
         }
       ],
+      "definition": {
+        "nodes": [
+          {
+            "id": "start",
+            "type": "trigger.start",
+            "config": {},
+            "position": {
+              "x": 0,
+              "y": 0
+            }
+          },
+          {
+            "id": "step1",
+            "position": {
+              "x": 270,
+              "y": 0
+            },
+            "type": "tenantpkg.forgejo.forgejo.repository@1.0.0:a0f31fe9af97334f2fa27f4a5ebce3f452f8c40ee460f17586d9fa3d5644a1d6",
+            "name": "List open issues",
+            "disabled": false,
+            "config": {
+              "credential": "rustmation:credential:0",
+              "baseUrl": "https://git.example.org/forge",
+              "resource": "issues",
+              "operation": "issues",
+              "address": "combined",
+              "repo": "team/tools",
+              "issueType": "issues",
+              "state": "open"
+            }
+          },
+          {
+            "id": "step2",
+            "position": {
+              "x": 540,
+              "y": 0
+            },
+            "name": "Keep open issues",
+            "type": "core.filter",
+            "config": {
+              "conditions": {
+                "conditions": [
+                  {
+                    "left": "{{ $json.state }}",
+                    "operator": "stringEquals",
+                    "right": "open"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "step3",
+            "position": {
+              "x": 810,
+              "y": 0
+            },
+            "type": "tenantpkg.forgejo.forgejo.comments@1.0.0:a0f31fe9af97334f2fa27f4a5ebce3f452f8c40ee460f17586d9fa3d5644a1d6",
+            "name": "Add comment",
+            "disabled": true,
+            "config": {
+              "credential": "rustmation:credential:0",
+              "baseUrl": "https://git.example.org/forge",
+              "operation": "issueCreateComment",
+              "address": "combined",
+              "repo": "team/tools",
+              "number": "{{ $json.number }}",
+              "message": "Review: {{ $json.title }}"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "from": "start",
+            "to": "step1"
+          },
+          {
+            "from": "step1",
+            "to": "step2"
+          },
+          {
+            "from": "step2",
+            "to": "step3"
+          }
+        ]
+      }
+    },
+    {
+      "key": "34219ba0-3cf5-537f-96be-9b358a47c2ba",
+      "name": "Forgejo · Find my work",
       "settings": {
         "tags": [
           "node-smoke-test"
         ]
       },
+      "credentials": [
+        {
+          "type": "forgejoApi",
+          "name": "Forgejo smoke account"
+        }
+      ],
       "definition": {
-        "edges": [
-          {
-            "from": "start",
-            "to": "read"
-          }
-        ],
         "nodes": [
           {
             "id": "start",
             "type": "trigger.start",
+            "config": {},
             "position": {
               "x": 0,
               "y": 0
-            },
-            "config": {}
+            }
           },
           {
-            "id": "read",
-            "type": "tenantpkg.forgejo.forgejo.repository@0.2.0:efcd743692b1a5ee175bf37708865f8cccff27edaef311a7a2d6cb6312919430",
+            "id": "step1",
             "position": {
               "x": 270,
               "y": 0
             },
+            "type": "tenantpkg.forgejo.forgejo.repository@1.0.0:a0f31fe9af97334f2fa27f4a5ebce3f452f8c40ee460f17586d9fa3d5644a1d6",
+            "name": "List my repositories",
+            "disabled": false,
             "config": {
-              "operation": "repository",
               "credential": "rustmation:credential:0",
               "baseUrl": "https://git.example.org/forge",
-              "owner": "{{ $json.owner }}",
-              "repository": "{{ $json.repository }}"
+              "resource": "repositories",
+              "operation": "userCurrentListRepos"
             }
+          },
+          {
+            "id": "step2",
+            "position": {
+              "x": 540,
+              "y": 0
+            },
+            "type": "tenantpkg.forgejo.forgejo.repository@1.0.0:a0f31fe9af97334f2fa27f4a5ebce3f452f8c40ee460f17586d9fa3d5644a1d6",
+            "name": "List pull requests",
+            "disabled": false,
+            "config": {
+              "credential": "rustmation:credential:0",
+              "baseUrl": "https://git.example.org/forge",
+              "resource": "pulls",
+              "operation": "pullRequests",
+              "address": "separate",
+              "owner": "{{ $json.owner.login }}",
+              "repository": "{{ $json.name }}"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "from": "start",
+            "to": "step1"
+          },
+          {
+            "from": "step1",
+            "to": "step2"
+          }
+        ]
+      }
+    },
+    {
+      "key": "5f48f916-e687-5438-abe1-e525fef7d4b3",
+      "name": "Forgejo · Report a failed build",
+      "settings": {
+        "tags": [
+          "node-smoke-test"
+        ]
+      },
+      "credentials": [
+        {
+          "type": "forgejoApi",
+          "name": "Forgejo smoke account"
+        }
+      ],
+      "definition": {
+        "nodes": [
+          {
+            "id": "start",
+            "type": "trigger.start",
+            "config": {},
+            "position": {
+              "x": 0,
+              "y": 0
+            }
+          },
+          {
+            "id": "step1",
+            "position": {
+              "x": 270,
+              "y": 0
+            },
+            "type": "tenantpkg.forgejo.forgejo.repository@1.0.0:a0f31fe9af97334f2fa27f4a5ebce3f452f8c40ee460f17586d9fa3d5644a1d6",
+            "name": "List failed runs",
+            "disabled": false,
+            "config": {
+              "credential": "rustmation:credential:0",
+              "baseUrl": "https://git.example.org/forge",
+              "resource": "actions",
+              "operation": "ListActionRuns",
+              "address": "combined",
+              "repo": "team/tools",
+              "status": "failure"
+            }
+          },
+          {
+            "id": "step2",
+            "position": {
+              "x": 540,
+              "y": 0
+            },
+            "type": "tenantpkg.forgejo.forgejo.repository@1.0.0:a0f31fe9af97334f2fa27f4a5ebce3f452f8c40ee460f17586d9fa3d5644a1d6",
+            "name": "Create issue",
+            "disabled": true,
+            "config": {
+              "credential": "rustmation:credential:0",
+              "baseUrl": "https://git.example.org/forge",
+              "resource": "issues",
+              "operation": "createIssue",
+              "address": "combined",
+              "repo": "team/tools",
+              "payloadMode": "fields",
+              "title": "Failed build: {{ $json.title }}",
+              "description": "Inspect {{ $json.html_url }}"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "from": "start",
+            "to": "step1"
+          },
+          {
+            "from": "step1",
+            "to": "step2"
+          }
+        ]
+      }
+    },
+    {
+      "key": "d533c14c-ce12-5643-b9cf-e51a5c4090f7",
+      "name": "Forgejo · Use the latest release",
+      "settings": {
+        "tags": [
+          "node-smoke-test"
+        ]
+      },
+      "credentials": [
+        {
+          "type": "forgejoApi",
+          "name": "Forgejo smoke account"
+        }
+      ],
+      "definition": {
+        "nodes": [
+          {
+            "id": "start",
+            "type": "trigger.start",
+            "config": {},
+            "position": {
+              "x": 0,
+              "y": 0
+            }
+          },
+          {
+            "id": "step1",
+            "position": {
+              "x": 270,
+              "y": 0
+            },
+            "type": "tenantpkg.forgejo.forgejo.repository@1.0.0:a0f31fe9af97334f2fa27f4a5ebce3f452f8c40ee460f17586d9fa3d5644a1d6",
+            "name": "Get latest release",
+            "disabled": false,
+            "config": {
+              "credential": "rustmation:credential:0",
+              "baseUrl": "https://git.example.org/forge",
+              "resource": "releases",
+              "operation": "repoGetLatestRelease",
+              "address": "combined",
+              "repo": "team/tools"
+            }
+          },
+          {
+            "id": "step2",
+            "position": {
+              "x": 540,
+              "y": 0
+            },
+            "type": "tenantpkg.forgejo.forgejo.repository@1.0.0:a0f31fe9af97334f2fa27f4a5ebce3f452f8c40ee460f17586d9fa3d5644a1d6",
+            "name": "List attachments",
+            "disabled": false,
+            "config": {
+              "credential": "rustmation:credential:0",
+              "baseUrl": "https://git.example.org/forge",
+              "resource": "releases",
+              "operation": "repoListReleaseAttachments",
+              "address": "combined",
+              "repo": "team/tools",
+              "releaseId": "{{ $json.id }}"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "from": "start",
+            "to": "step1"
+          },
+          {
+            "from": "step1",
+            "to": "step2"
+          }
+        ]
+      }
+    },
+    {
+      "key": "d1676f41-18ad-5e4b-875e-c301cff7066b",
+      "name": "Forgejo · Read a file",
+      "settings": {
+        "tags": [
+          "node-smoke-test"
+        ]
+      },
+      "credentials": [
+        {
+          "type": "forgejoApi",
+          "name": "Forgejo smoke account"
+        }
+      ],
+      "definition": {
+        "nodes": [
+          {
+            "id": "start",
+            "type": "trigger.start",
+            "config": {},
+            "position": {
+              "x": 0,
+              "y": 0
+            }
+          },
+          {
+            "id": "step1",
+            "position": {
+              "x": 270,
+              "y": 0
+            },
+            "type": "tenantpkg.forgejo.forgejo.repository@1.0.0:a0f31fe9af97334f2fa27f4a5ebce3f452f8c40ee460f17586d9fa3d5644a1d6",
+            "name": "Download repository file",
+            "disabled": false,
+            "config": {
+              "credential": "rustmation:credential:0",
+              "baseUrl": "https://git.example.org/forge",
+              "resource": "code",
+              "operation": "file",
+              "address": "combined",
+              "repo": "team/tools",
+              "filePath": "src/guide.md",
+              "ref": "feature/a"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "from": "start",
+            "to": "step1"
           }
         ]
       }

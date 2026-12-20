@@ -2,60 +2,70 @@ use serde_json::{Value, json};
 use url::Url;
 use wormation_plugin_sdk::guest_v3::{self as api, *};
 
+mod calls;
+mod inputs;
+use inputs::request;
+
 const KIND: &str = "forgejo.repository";
+const COMMENTS: &str = "forgejo.comments";
 const JSON_LIMIT: u32 = 2 * 1024 * 1024;
 const FILE_LIMIT: u32 = 64 * 1024 * 1024;
 const MAX_ITEMS: usize = 100_000;
 const MAX_OUTPUT_BYTES: usize = 16 * 1024 * 1024;
-const OPERATIONS: [(&str, &str); 6] = [
-    ("issues", "List issues"),
-    ("createIssue", "Create issue"),
-    ("pullRequests", "List pull requests"),
-    ("repository", "Get repository"),
-    ("pullRequest", "Get pull request"),
-    ("file", "Read repository file"),
-];
 struct Forgejo;
 
 impl api::exports::wormation::node::node::Guest for Forgejo {
     fn descriptors() -> Vec<Descriptor> {
-        let options: Vec<_> = OPERATIONS
-            .iter()
-            .map(|(value, label)| json!({"value":value,"label":label}))
-            .collect();
-        let fields = json!([
-            {"name":"operation","label":"Operation","type":"select","options":options,"default":"issues","runtimeExpression":false},
-            {"name":"baseUrl","label":"Forgejo instance URL","type":"string","required":true,"runtimeExpression":false,"placeholder":"https://git.example.org"},
-            {"name":"owner","label":"Owner","type":"string","expression":true,"required":true},
-            {"name":"repository","label":"Repository","type":"string","expression":true,"required":true},
-            {"name":"number","label":"Pull request number","type":"string","expression":true,"required":true,"showIf":{"field":"operation","values":["pullRequest"]}},
-            {"name":"filePath","label":"File path","type":"string","expression":true,"required":true,"showIf":{"field":"operation","values":["file"]}},
-            {"name":"ref","label":"Ref (optional)","type":"string","expression":true,"showIf":{"field":"operation","values":["file"]}},
-            {"name":"query","label":"Query parameters","type":"keyValue","templateKeyValues":true,"expression":true,"showIf":{"field":"operation","values":["issues","createIssue","pullRequests","repository","pullRequest"]}},
-            {"name":"body","label":"JSON payload","type":"code","expression":true,"default":"{}","showIf":{"field":"operation","values":["createIssue"]}},
-            {"name":"useRawData","label":"Raw data (full response)","type":"boolean","widget":"checkbox","default":false,"runtimeExpression":false,
-             "description":"Include status, headers and body in one item per request. By default, each list entry becomes an item.",
-             "showIf":{"field":"operation","values":["issues","createIssue","pullRequests","repository","pullRequest"]}}
-        ]);
-        vec![Descriptor {kind:KIND.into(),display_name:"Forgejo".into(),category:"Integrations".into(),
-            description:"Read repositories, files and pull requests or list and create issues.".into(),
-            icon:"brand:forgejo".into(),inputs:vec!["main".into()],outputs:vec!["main".into()],
-            dynamic_outputs:false,automatic_retry:true,requires:vec![Capability::BinaryDownload,Capability::Http,Capability::Expressions],
-            config_schema:json!({"requiredHttpCredential":true,"forgeCredential":"forgejoApi","downloadEnvelope":true,"fields":fields}).to_string()}]
+        [
+            (
+                KIND,
+                "Forgejo",
+                "Find repositories, triage issues, inspect builds and download files.",
+                Capability::BinaryDownload,
+                include_str!("repository.json"),
+            ),
+            (
+                COMMENTS,
+                "Forgejo · Comments",
+                "Add one comment per incoming issue or pull request.",
+                Capability::Batch,
+                include_str!("comments.json"),
+            ),
+        ]
+        .into_iter()
+        .map(|(kind, name, description, capability, schema)| Descriptor {
+            kind: kind.into(),
+            display_name: name.into(),
+            category: "Integrations".into(),
+            description: description.into(),
+            icon: "brand:forgejo".into(),
+            inputs: vec!["main".into()],
+            outputs: vec!["main".into()],
+            dynamic_outputs: false,
+            automatic_retry: false,
+            requires: vec![capability, Capability::Http, Capability::Expressions],
+            config_schema: schema.trim_end().into(),
+        })
+        .collect()
     }
     fn output_ports(_: String, _: String) -> Vec<String> {
         vec!["main".into()]
     }
     fn execute(kind: String, ctx: Context) -> Result<NodeResult, NodeError> {
-        if kind != KIND || ctx.resumed || ctx.batch.is_some() {
+        if ctx.resumed || ctx.batch.is_some() != (kind == COMMENTS) {
             return Err(NodeError::Config(
                 "Expected a fresh Forgejo invocation".into(),
             ));
         }
         let config: Value = serde_json::from_str(&ctx.config)
             .map_err(|_| NodeError::Config("Invalid configuration".into()))?;
-        let (base, operation, raw) = validate(&config).map_err(NodeError::Config)?;
-        // This kind has no batch capability: all requests share one output budget.
+        let routes: Value =
+            serde_json::from_str(include_str!("routes.json")).expect("generated routes");
+        let (base, operation, raw) =
+            validate(&kind, &config, &routes).map_err(NodeError::Config)?;
+        let route = &routes[operation];
+        let mut budget = 16;
+        let offset = ctx.batch.as_ref().map_or(0, |batch| batch.offset);
         let mut output = Output::default();
         for port in ctx.inputs.iter().filter(|p| p.port == "main") {
             let items: Vec<serde::de::IgnoredAny> = serde_json::from_str(&port.items)
@@ -68,25 +78,24 @@ impl api::exports::wormation::node::node::Guest for Forgejo {
             for index in 0..items.len() {
                 let source = Source {
                     port: "main".into(),
-                    index: index as u32,
+                    index: offset + index as u32,
                 };
-                let result = request(base.clone(), operation, &config, |field| {
-                    serde_json::from_str(&host::render(field, &source)?)
-                        .map_err(|_| format!("Invalid {field}"))
+                let result = request(base.clone(), route, &config, |field| {
+                    serde_json::from_str(
+                        &host::render(field, &source)
+                            .map_err(|_| format!("Check the value or expression for {field}"))?,
+                    )
+                    .map_err(|_| format!("Invalid {field}"))
                 })
                 .and_then(|req| {
-                    if operation == "file" {
-                        host::download(&req).map(Response::Download)
-                    } else {
-                        host::http_fetch(&req).and_then(|reply| response(reply, raw))
-                    }
+                    calls::send(req, route, raw, &config, &mut budget, host::http_fetch)
                 });
                 match result {
                     Ok(response) => output.append(response, source)?,
                     Err(message) => {
                         output.rows.push(Outcome::Failure(ItemError {
                             origin: source,
-                            message,
+                            message: format!("{operation}: {message}"),
                         }));
                         if !ctx.collect_item_errors {
                             break;
@@ -100,9 +109,23 @@ impl api::exports::wormation::node::node::Guest for Forgejo {
 }
 api::export_v3!(Forgejo with_types_in api);
 
-fn validate(config: &Value) -> Result<(Url, &str, bool), String> {
-    let op = config["operation"].as_str().unwrap_or("issues");
-    if !OPERATIONS.iter().any(|(id, _)| *id == op) {
+fn validate<'a>(
+    kind: &str,
+    config: &'a Value,
+    routes: &Value,
+) -> Result<(Url, &'a str, bool), String> {
+    let op = config.get("operation").unwrap_or(&Value::Null);
+    let op = if kind == KIND && config.get("operation").is_none() {
+        "issues"
+    } else {
+        op.as_str().ok_or("Select an operation")?
+    };
+    if routes[op]["kind"] != kind
+        || (kind == KIND
+            && config
+                .get("resource")
+                .is_some_and(|r| *r != routes[op]["resource"]))
+    {
         return Err("select a supported operation".into());
     }
     let raw = config["baseUrl"]
@@ -111,10 +134,11 @@ fn validate(config: &Value) -> Result<(Url, &str, bool), String> {
         .trim_end_matches('/');
     let url = Url::parse(raw).map_err(|_| "enter a valid API base URL")?;
     if url.scheme() != "https"
+        || url.path().ends_with("/api/v1")
         || url.host_str().is_none()
         || raw.contains("{{")
         || raw.contains(['@', '?', '#', '\\', '%'])
-        || raw.chars().any(char::is_whitespace)
+        || raw.chars().any(|c| c.is_whitespace() || c.is_control())
         || raw.len() > 2048
         || !raw.split_once("://").is_some_and(|(_, rest)| {
             !rest.starts_with('/')
@@ -130,16 +154,6 @@ fn validate(config: &Value) -> Result<(Url, &str, bool), String> {
             "Use a fixed HTTPS Forgejo instance URL without credentials, query or fragment".into(),
         );
     }
-    for key in ["owner", "repository", "number"] {
-        if (key != "number" || op == "pullRequest")
-            && config[key].as_str().is_none_or(str::is_empty)
-        {
-            return Err(format!("fill in `{key}`"));
-        }
-    }
-    if op == "file" && config["filePath"].as_str().is_none_or(str::is_empty) {
-        return Err("enter a repository file path".into());
-    }
     let full_response = match (op, config.get("useRawData")) {
         ("file", _) | (_, None) => false,
         (_, Some(Value::Bool(value))) => *value,
@@ -148,142 +162,36 @@ fn validate(config: &Value) -> Result<(Url, &str, bool), String> {
     Ok((url, op, full_response))
 }
 
-fn text(value: &Value) -> String {
-    match value {
-        Value::Null => String::new(),
-        Value::String(s) => s.clone(),
-        other => other.to_string(),
-    }
-}
-
-fn request(
-    mut url: Url,
-    operation: &str,
-    config: &Value,
-    render: impl Fn(&str) -> Result<Value, String>,
-) -> Result<host::HttpRequest, String> {
-    let method = if operation == "createIssue" {
-        "POST"
-    } else {
-        "GET"
-    };
-    {
-        let mut path = url.path_segments_mut().unwrap();
-        path.pop_if_empty().extend(["api", "v1", "repos"]);
-        let segment = |key| -> Result<String, String> {
-            let value = text(&render(key)?);
-            if matches!(value.as_str(), "" | "." | "..") {
-                return Err("API path segments cannot be empty or dot segments".into());
-            }
-            Ok(value)
-        };
-        path.push(&segment("owner")?).push(&segment("repository")?);
-        match operation {
-            "issues" | "createIssue" => path.push("issues"),
-            "pullRequests" => path.push("pulls"),
-            "pullRequest" => path.push("pulls").push(&segment("number")?),
-            "file" => path.push("raw"),
-            "repository" => &mut path,
-            _ => return Err("select a supported operation".into()),
-        };
-        if operation == "file" {
-            let tail = text(&render("filePath")?);
-            if tail.len() > 4096 || tail.split('/').count() > 64 {
-                return Err("relative API paths allow up to 4096 bytes and 64 segments".into());
-            }
-            for part in tail.split('/') {
-                if matches!(part, "" | "." | "..")
-                    || part.contains('\\')
-                    || part.chars().any(char::is_control)
-                {
-                    return Err(
-                        "API file paths must be relative and cannot contain traversal segments"
-                            .into(),
-                    );
-                }
-                path.push(part);
-            }
-        }
-    }
-    if operation == "file" {
-        if config["ref"].as_str().is_some_and(|v| !v.is_empty()) {
-            let reference = text(&render("ref")?);
-            if !reference.is_empty() {
-                url.query_pairs_mut().append_pair("ref", &reference);
-            }
-        }
-    } else if let Some(raw) = config["query"].as_array() {
-        let rendered = render("query")?;
-        let pairs = rendered
-            .as_array()
-            .filter(|a| a.len() == raw.len())
-            .ok_or("Invalid query pairs")?;
-        for (original, pair) in raw.iter().zip(pairs) {
-            if original["name"]
-                .as_str()
-                .is_some_and(|s| !s.trim().is_empty())
-            {
-                url.query_pairs_mut()
-                    .append_pair(&text(&pair["name"]), &text(&pair["value"]));
-            }
-        }
-    }
-    let mut req = host::HttpRequest {
-        url: url.into(),
-        method: method.into(),
-        headers: vec![],
-        body: None,
-        timeout_ms: 30000,
-        max_response_bytes: if operation == "file" {
-            FILE_LIMIT
-        } else {
-            JSON_LIMIT
-        },
-    };
-    if method == "POST" {
-        let raw = if config["body"].is_string() {
-            text(&render("body")?)
-        } else {
-            "{}".into()
-        };
-        let value: Value = if raw.trim().is_empty() {
-            Value::Null
-        } else {
-            serde_json::from_str(&raw).map_err(|_| "body is not valid JSON")?
-        };
-        req.body = Some(value.to_string().into_bytes());
-        req.headers
-            .push(("content-type".into(), "application/json".into()));
-    }
-    Ok(req)
-}
-
 enum Response {
     Download(String),
     Json(Value),
 }
 
 fn response(reply: host::HttpResponse, raw: bool) -> Result<Response, String> {
+    if !(200..300).contains(&reply.status) {
+        return Err(calls::http_error(reply.status));
+    }
     let body: Value = if reply.body.is_empty() {
         Value::Null
     } else {
         serde_json::from_slice(&reply.body).map_err(|_| "response is not valid JSON")?
     };
-    if !(200..300).contains(&reply.status) {
-        return Err(format!(
-            "request failed with status {}: {}",
-            reply.status,
-            String::from_utf8_lossy(&reply.body)
-                .chars()
-                .take(500)
-                .collect::<String>()
-        ));
-    }
     if !raw {
         return Ok(Response::Json(body));
     }
     let mut headers = std::collections::BTreeMap::<String, String>::new();
     for (name, value) in reply.headers {
+        if matches!(
+            name.to_ascii_lowercase().as_str(),
+            "set-cookie"
+                | "set-cookie2"
+                | "authorization"
+                | "proxy-authorization"
+                | "authentication-info"
+                | "x-csrf-token"
+        ) {
+            continue;
+        }
         headers
             .entry(name)
             .and_modify(|previous| {
@@ -390,6 +298,12 @@ mod tests {
 
     #[test]
     fn static_output_control_is_only_for_json() {
+        for descriptor in Forgejo::descriptors() {
+            let schema = serde_json::from_str(&descriptor.config_schema).unwrap();
+            wormation_plugin_sdk::forms::schema(schema).unwrap();
+            assert!(!descriptor.automatic_retry);
+        }
+        let routes: Value = serde_json::from_str(include_str!("routes.json")).unwrap();
         let schema: Value = serde_json::from_str(&Forgejo::descriptors()[0].config_schema).unwrap();
         let fields = schema["fields"].as_array().unwrap();
         let flag = fields.last().unwrap();
@@ -399,24 +313,29 @@ mod tests {
         assert_eq!(flag["widget"], "checkbox");
         assert_eq!(flag["default"], false);
         assert_eq!(flag["runtimeExpression"], false);
-        assert_eq!(flag["showIf"]["field"], "operation");
-        for (op, _) in OPERATIONS {
+        for (op, route) in routes.as_object().unwrap() {
+            if route["kind"] != KIND {
+                continue;
+            }
             let mut config = fixture();
             config["operation"] = json!(op);
             config["number"] = json!("2");
-            let visible = flag["showIf"]["values"]
+            let visible = flag["showIf"]["operation"]
                 .as_array()
                 .unwrap()
                 .contains(&json!(op));
             assert_eq!(visible, op != "file");
-            assert!(!validate(&config).unwrap().2);
+            assert!(!validate(KIND, &config, &routes).unwrap().2);
             for value in [true, false] {
                 config["useRawData"] = json!(value);
-                assert_eq!(validate(&config).unwrap().2, visible && value);
+                assert_eq!(
+                    validate(KIND, &config, &routes).unwrap().2,
+                    visible && value
+                );
             }
             for value in [json!("false"), json!(null), json!(1), json!([]), json!({})] {
                 config["useRawData"] = value;
-                assert_eq!(validate(&config).is_err(), visible);
+                assert_eq!(validate(KIND, &config, &routes).is_err(), visible);
             }
         }
     }
@@ -577,18 +496,19 @@ mod tests {
     }
 
     fn build(config: Value) -> Result<host::HttpRequest, String> {
-        let (base, op, _) = validate(&config)?;
-        request(base, op, &config, |k| Ok(config[k].clone()))
+        let routes: Value = serde_json::from_str(include_str!("routes.json")).unwrap();
+        let (base, op, _) = validate(KIND, &config, &routes)?;
+        request(base, &routes[op], &config, |k| Ok(config[k].clone()))
     }
     fn fixture() -> Value {
-        json!({"baseUrl":"https://git.example.org/sub/","owner":"a/b","repository":"r #","operation":"file","filePath":"dir/file %2F","ref":"feature/a +","query":[{"name":"bad","value":"ignored"}]})
+        json!({"baseUrl":"https://git.example.org/sub/","owner":"a","repository":"r #","operation":"file","filePath":"dir/file %2F","ref":"feature/a +","query":[{"name":"bad","value":"ignored"}]})
     }
     #[test]
     fn nested_file() {
         let r = build(fixture()).unwrap();
         assert_eq!(
             r.url,
-            "https://git.example.org/sub/api/v1/repos/a%2Fb/r%20%23/raw/dir/file%20%252F?ref=feature%2Fa+%2B"
+            "https://git.example.org/sub/api/v1/repos/a/r%20%23/raw/dir/file%20%252F?ref=feature%2Fa+%2B"
         );
         assert_eq!(r.max_response_bytes, FILE_LIMIT);
         assert!(r.body.is_none());
@@ -612,6 +532,47 @@ mod tests {
         }
     }
     #[test]
+    fn combined_address_and_visible_issue_mode_are_authoritative() {
+        let mut c = json!({"baseUrl":"https://git.example.org/forge","resource":"issues",
+            "operation":"createIssue","address":"combined","repo":"team/tools",
+            "owner":"stale","repository":"ignored","body":"{\"title\":\"hidden\"}",
+            "title":"visible","description":""});
+        let req = build(c.clone()).unwrap();
+        assert_eq!(
+            req.url,
+            "https://git.example.org/forge/api/v1/repos/team/tools/issues"
+        );
+        assert_eq!(
+            serde_json::from_slice::<Value>(&req.body.unwrap()).unwrap(),
+            json!({"title":"visible","body":""})
+        );
+        for bad in [
+            "team", "a/b/c", "../tools", "team/", "/tools", "a\\b/c", "a/\nb",
+        ] {
+            c["repo"] = json!(bad);
+            assert!(build(c.clone()).is_err());
+        }
+    }
+
+    #[test]
+    fn additional_options_preserve_repeated_values_and_reject_collisions() {
+        let mut c = json!({"baseUrl":"https://git.example.org","operation":"pullRequests",
+            "owner":"team","repository":"tools","limit":"0","query":[
+                {"name":"labels","value":"9007199254740993"},{"name":"labels","value":"2"}]});
+        assert!(
+            build(c.clone())
+                .unwrap()
+                .url
+                .ends_with("?limit=0&labels=9007199254740993&labels=2")
+        );
+        c["labelId"] = json!("7");
+        assert!(build(c.clone()).is_err());
+        for bad in ["sudo", "access_token", "token", "limit", "unsupported"] {
+            c["query"] = json!([{"name":bad,"value":"3"}]);
+            assert!(build(c.clone()).is_err());
+        }
+    }
+    #[test]
     fn fixed_instance() {
         for base in [
             "http://git.example",
@@ -627,17 +588,19 @@ mod tests {
         }
     }
     #[test]
-    fn create_defaults() {
+    fn create_requires_title_and_ignores_hidden_query() {
         let mut c = fixture();
         c["operation"] = json!("createIssue");
+        assert!(build(c.clone()).is_err());
+        c["title"] = json!("Build failed");
         let r = build(c).unwrap();
         assert_eq!(r.method, "POST");
-        assert!(r.url.ends_with("/issues?bad=ignored"));
-        assert_eq!(r.body.unwrap(), b"{}");
+        assert!(r.url.ends_with("/issues"));
+        assert_eq!(r.body.unwrap(), br#"{"title":"Build failed"}"#);
     }
 
     #[test]
-    fn response_selection_preserves_create_payload_and_query_order() {
+    fn response_selection_preserves_create_payload_and_hides_list_filters() {
         let mut config = fixture();
         config["operation"] = json!("createIssue");
         config["body"] = json!(r#"{"title":"Test","body":"note"}"#);
@@ -651,7 +614,7 @@ mod tests {
             assert_eq!(request.method, "POST");
             assert_eq!(
                 request.url,
-                "https://git.example.org/sub/api/v1/repos/a%2Fb/r%20%23/issues?labels=a+b&labels=b%2Bc"
+                "https://git.example.org/sub/api/v1/repos/a/r%20%23/issues"
             );
             assert_eq!(
                 serde_json::from_slice::<Value>(&request.body.unwrap()).unwrap(),

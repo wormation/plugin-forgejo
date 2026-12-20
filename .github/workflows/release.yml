@@ -5,5 +5,19 @@ on:
 permissions:
   contents: write
 jobs:
+  coverage:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: python3 -B catalog.py --check
+      - run: python3 -B guided.py --check
+      - run: python3 -B test_contract.py
+        env:
+          REQUIRE_FULL_CATALOG: '1'
   release:
-    uses: wormation/plugin-release-action/.github/workflows/release.yml@c63f3edf1f11787d34386c118cecf941e32aa6ca
+    needs: coverage
+    uses: wormation/plugin-release-action/.github/workflows/release.yml@975e4e83b7c283781d940ff908f9dbd8ee1fbd81

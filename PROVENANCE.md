@@ -30,3 +30,27 @@ registration body. These operations need approved worker capture. Verify
 additional sensitive routes independently. Also confirm ActivityPub inbox
 bodies, `ForgeOutbox` collections, media and pagination against the same
 server version before enabling them.
+
+`forgejo_probe.py` checks the same 17.0.4 build on loopback. On a private
+repository it verified repository search `data` and `ok`, issue and comment
+creation (201), Link paging, empty pull requests, the empty `workflow_runs`
+array, the raw README response (`text/plain`), release ID and asset listing.
+Raw and named form file uploads and an `external_url` form each returned
+201. Both file sizes matched the 256-byte sample. Creating a confidential
+OAuth application returned `client_secret` in JSON; its subsequent GET did
+not return a usable secret. Keep this route out of ordinary HTTP.
+
+The same probe verifies issue and issue-comment `attachment` forms with
+`review.txt` (201, size and ID checked against the list). A `form.bin`
+octet-stream part on an issue received 422 on the default instance. Verify
+the instance's attachment settings before retrying. Contents returns an
+object for a file and an array for a directory. Empty tasks use
+`workflow_runs: []`, topic lists and searches use `topics`, and wiki history
+uses `commits`. A two-entry tree with `per_page=1` returned `truncated: true`
+and `total_count: 2` even on page two. Check the total before requesting
+another page.
+
+With federation enabled, the instance actor returned `application/ld+json`.
+The user outbox rejected Basic authentication with 400 and required a
+request signature. A compatible signing mechanism and successful outbox
+and inbox fixtures are still required. This denial earns no coverage.

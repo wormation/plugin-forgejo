@@ -13,9 +13,13 @@ jobs:
         with:
           persist-credentials: false
       - run: python3 -B catalog.py --check
+      - run: python3 -B guided.py --check
+      - run: python3 -B test_contract.py
+      - run: cargo fmt --check
+      - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked
       - id: build
-        uses: wormation/plugin-release-action@c63f3edf1f11787d34386c118cecf941e32aa6ca
+        uses: wormation/plugin-release-action@ba956b8bf042c1f4003c60ac531af307f2b3f15a
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: forgejo-candidate

@@ -1,11 +1,98 @@
 # Forgejo for Wormation
 
+## Guided prototype · 1.0.0 development
+
+This local build exposes 13 of the [512 inventoried operations](PROVENANCE.md).
+It is **not ready for release**. Use an isolated tenant and the compatible
+packer, server, worker and editor from the plan 317 or later development
+builds. `smoke.json` contains five inactive drafts pinned to the prototype
+component. Use a disposable Forgejo instance for testing.
+
+Approve the instance hostname and HTTP credentials. For **Forgejo**, approve
+`forgejo-api` and `binary-download`. **Forgejo · Comments** needs `forgejo-api`
+and uses batched execution. Both use `automatic_retry = false`. Choose optional
+lookup permissions per field; type or map the values when those are unavailable.
+Use a saved `forgejoApi` account, enter the matching instance URL including any
+subpath, and start with **Account → Get current user**. Check `{{ $json.login }}`.
+Marketplace access and private network policy are separate from API scopes.
+
+| Resource | Operation | Input and output |
+|---|---|---|
+| Issues | List issues | Select Type = Issues and State = Open. Each matching issue produces one item; `{{ $json.number }}` is its number. |
+| Issues | Create issue | Supply Title and optional Description or choose JSON mode. The issue's `body`, `number` and `html_url` stay together. |
+| Comments | Add comment | Use the separate Comments node. Map the issue number and message. Each input creates one comment. |
+| Repositories | List my repositories, Search repositories | No owner or repository needed. Map `{{ $json.owner.login }}` and `{{ $json.name }}` from each result. |
+| Repositories | Get repository | Select Owner/Repository or supply both fields separately. Returns one repository. |
+| Pull requests | List pull requests, Get pull request | List entries remain separate. Use the PR number for a single record. |
+| Actions | List workflow runs | Choose Failure for failed runs. Map `{{ $json.title }}` and `{{ $json.html_url }}`. |
+| Releases | Get latest release, List release attachments | Map the release's `{{ $json.id }}` into Release ID. Each asset is a separate item. |
+| Code | Download repository file | Enter a relative path and optional ref. The next node reads `{{ $json.binary.id }}`. |
+| Account | Get current user | Verify the selected account before enabling writes. |
+
+Use the combined **Owner/Repository** mode for branch and label lookups.
+For expressions or separate fields, enter a branch or label manually. Start
+with one page. **Return all pages** stages each input's rows until completion,
+subject to 16 total requests. Use a Loop for larger inputs. Raw mode always
+returns a single page. Check the downstream count before enabling a write.
+Both writes in the examples are disabled. Rebind the connection and inspect
+the instance, repository and data before enabling them. Verify any uncertain
+write directly in Forgejo before retrying.
+
+### Draft upgrades
+
+Keep old releases installed. In a separate draft, review the target digest
+and grants. The upgrade maps `issues` (also the omitted default) and
+`createIssue` to Issues, `pullRequests` and `pullRequest` to Pull requests,
+`repository` to Repositories and `file` to Code. The six operation values
+stay unchanged. Existing create bodies open in JSON mode. A 0.1.0 upgrade
+keeps full responses for JSON operations. Review query names, retries and
+downstream counts. Remove unsupported query rows or map them explicitly.
+Restore the old revision to roll back; avoid replaying writes.
+
+### Reproduce locally
+
+The standalone prototype uses the released SDK 0.3.0 with `guest-v3` and
+`forms`. `check_sdk.py` verifies the same sources against the packaged 0.4.0
+candidate in a temporary directory. Pin the published SDK before release.
+
+```sh
+python3 -B catalog.py --check
+python3 -B guided.py --check
+python3 -B test_contract.py
+cargo fmt --check
+cargo test --locked
+cargo clippy --locked --all-targets -- -D warnings
+sh build.sh
+wasm-tools component wit plugin.wasm
+core=../../wormation
+"$core/target/debug/wormation-server" plugin pack --manifest manifest.toml \
+  --component plugin.wasm --output target/forgejo-guided.wormation-plugin
+python3 -B parity.py --wormation "$core" --bundle target/forgejo-guided.wormation-plugin
+python3 -B forgejo_probe.py
+python3 -B check_sdk.py ../../plugin-sdk/dist "$core/target/debug/wormation-server"
+```
+
+Use a fresh pack output path. `parity.py` requires the core debug server,
+loopback fixture worker, `buf` and Docker. Add `--previous-bundle PATH` to
+verify an upgrade from 0.1.0 or 0.2.0 and a restore. When the digest changes,
+use `--export-smoke smoke.json` to save the tested examples and run again
+without that flag. `forgejo_probe.py` starts and removes its own pinned local
+Forgejo container. It probes the API directly; the plugin tests use loopback
+responses. See [the prototype test script](USABILITY.md).
+
+The tag workflow requires `REQUIRE_FULL_CATALOG=1 python3 -B test_contract.py`.
+It blocks this partial build. Keep the 512-operation execution check, the
+participant review, sensitive-route review and release approval as separate
+requirements before tagging.
+
+## Released plugin · 0.2.0
+
 `forgejo` 0.2.0 provides **Integrations → Forgejo** (`forgejo.repository`).
 Use a server and workers **v0.33.0 or later** with protocol 0.3,
 `forgejo-api`, `required-http-credential`, `binary-download` and
 `download-envelope` support.
 
-## Connect an instance
+### Connect an instance
 
 1. Verify the `.wormation-plugin` checksum and signature according to your
    installation policy. Install it in the target tenant. Approve the exact
@@ -22,7 +109,7 @@ Use a server and workers **v0.33.0 or later** with protocol 0.3,
    To try a read, import `smoke.json`, replace the example instance, bind your
    account and pass `[{"owner":"team","repository":"tools"}]`.
 
-## Operations
+### Operations
 
 | Operation | Input |
 | --- | --- |
@@ -61,7 +148,7 @@ than 16 inputs fail before dispatch. The combined output is limited to
 the execution. Lower host limits still apply. Check Forgejo before retrying
 an uncertain issue creation; retrying can duplicate writes.
 
-## Upgrade from 0.1.0 (breaking)
+### Upgrade from 0.1.0 (breaking)
 
 1. Keep the old version, credentials and grants enabled for published flows
    and pending runs. Install, approve and enable 0.2.0 separately. The native
@@ -75,7 +162,7 @@ an uncertain issue creation; retrying can duplicate writes.
    Review downstream writes before publishing. To roll back, restore and
    republish the previous revision. Avoid replaying completed writes.
 
-## Build and verify
+### Build and verify the `v0.2.0` checkout
 
 Use Rust with `wasm32-unknown-unknown`, SDK 0.3.0 (locked), `wasm-tools`
 and a compatible packer. Installed parity needs Docker, Python 3 and the
