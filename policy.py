@@ -70,54 +70,121 @@ LABELS = {
     "renderMarkdownRaw": "Render plain Markdown",
     "repoGetRawFileOrLFS": "Download file including LFS",
 }
-BLOCKED = {
-    "repoMigrate": "Migration credentials and source URL require a protected input profile.",
-    "repoAddPushMirror": "Mirror credentials require a protected input profile.",
-    "repoGetPushMirrorByRemoteName": "Review possible credentials in remote addresses and errors.",
-    "repoListPushMirrors": "Review possible credentials in remote addresses and errors.",
-    "adminCreateUser": "Account passwords require a protected input profile.",
-    "adminEditUser": "Account passwords require a protected input profile.",
-    "userCreateOAuth2Application": "OAuth client secret requires a sealed destination and consumer.",
-    "userUpdateOAuth2Application": "The update returns a client secret and requires protected capture.",
-    "adminCreateUserAccessToken": "Administrator issuance needs an approved target and capture profile.",
-    "getVerificationToken": "Verification challenge needs an approved consumer.",
-    "updateOrgSecret": "Organization secret needs a scoped input binding.",
-    "updateUserSecret": "User secret needs a scoped input binding.",
-    "repoEditGitHook": "Hook scripts can contain credentials.",
-    "repoGetGitHook": "Hook scripts can contain credentials.",
-    "repoListGitHooks": "Hook scripts can contain credentials.",
-    "getActionsRun": "Requires a job token scoped to a workflow run.",
-    "userGetTokens": "The account list returns partial tokens; require a worker projection.",
-    "adminListUserAccessTokens": "The administrator list returns partial tokens; require a worker projection.",
+SCOPED = {
+    "getVerificationToken": ("challenge", "Capture GPG challenge", "protected-capture"),
+    "userVerifyGPGKey": ("proof", "Verify external GPG proof", "protected-input"),
+    "getActionsRun": ("job", "Read current Actions run ID", "protected-read"),
+    "userCreateOAuth2Application": (
+        "oauthclient",
+        "Configure confidential OAuth client",
+        "protected-capture",
+    ),
+    "userUpdateOAuth2Application": (
+        "oauthclient",
+        "Configure confidential OAuth client",
+        "protected-capture",
+    ),
+    "updateUserSecret": (
+        "scopedsecrets",
+        "Set user or organization secret",
+        "protected-input",
+    ),
+    "updateOrgSecret": (
+        "scopedsecrets",
+        "Set user or organization secret",
+        "protected-input",
+    ),
+    "adminCreateUserAccessToken": (
+        "issuance",
+        "Issue account token as administrator",
+        "protected-capture",
+    ),
+    "adminListUserAccessTokens": (
+        "admintokens",
+        "List token IDs as administrator",
+        "protected-read",
+    ),
+    "userGetTokens": ("tokens", "List account token IDs", "protected-read"),
+    "repoMigrate": ("migration", "Import a private repository", "protected-input"),
+    "repoAddPushMirror": ("pushmirror", "Add a push mirror", "protected-input"),
+    "repoGetPushMirrorByRemoteName": (
+        "mirrorinfo",
+        "Inspect push mirrors",
+        "protected-read",
+    ),
+    "repoListPushMirrors": ("mirrorinfo", "Inspect push mirrors", "protected-read"),
+    "adminCreateUser": (
+        "passwords",
+        "Create account or reset password",
+        "protected-input",
+    ),
+    "adminEditUser": (
+        "passwords",
+        "Create account or reset password",
+        "protected-input",
+    ),
+    "repoEditGitHook": ("script", "Replace Git hook script", "protected-input"),
+    "repoGetGitHook": ("gitinfo", "Inspect Git hooks", "protected-read"),
+    "repoListGitHooks": ("gitinfo", "Inspect Git hooks", "protected-read"),
+    "adminGetRegistrationToken": (
+        "registration",
+        "Capture runner registration token",
+        "protected-capture",
+    ),
 }
-for scope in ("admin", "org", "repo", "user"):
-    for action in ("CreateHook", "EditHook", "GetHook", "ListHooks"):
-        BLOCKED[scope + action] = (
-            "Webhook configuration and authorization require protected handling."
+for scope in ("admin", "user", "org", "repo"):
+    for action in ("CreateHook", "EditHook"):
+        SCOPED[scope + action] = (
+            "webhooks",
+            "Configure disabled webhook",
+            "protected-input",
         )
-    BLOCKED[scope + "GetRunnerRegistrationToken"] = (
-        "Registration token needs a sealed destination and consumer."
-    )
+    for action in ("ListHooks", "GetHook"):
+        SCOPED[scope + action] = ("hookinfo", "Inspect webhooks", "protected-read")
+    SCOPED[scope + "GetRunnerRegistrationToken"] = SCOPED["adminGetRegistrationToken"]
     if scope != "repo":
-        BLOCKED["register" + scope.capitalize() + "Runner"] = (
-            "Runner credentials need a matching scoped destination."
+        SCOPED["register" + scope.capitalize() + "Runner"] = (
+            "registrationdirect",
+            "Register scoped runner",
+            "protected-capture",
         )
-BLOCKED["adminGetRegistrationToken"] = (
-    "Legacy registration token needs protected capture."
-)
+OUTBOX_GET = {"activitypubInstanceActorOutbox", "activitypubRepositoryOutbox"}
 for subject in (
-    "InstanceActorInbox",
     "InstanceActorOutbox",
-    "RepositoryInbox",
+    "Repository",
     "RepositoryOutbox",
+    "Person",
     "PersonActivityNote",
     "PersonActivity",
-    "PersonInbox",
     "PersonFeed",
 ):
-    BLOCKED["activitypub" + subject] = (
-        "Verify federation signing, payload and response with a second instance."
+    SCOPED["activitypub" + subject] = (
+        "actorreads",
+        "Read signed federation metadata",
+        "protected-read",
     )
+for subject in ("InstanceActorInbox", "RepositoryInbox", "PersonInbox"):
+    SCOPED["activitypub" + subject] = (
+        "inbox",
+        "Send a signed federation activity",
+        "protected-forgejo-sign",
+    )
+PROTECTED.update(SCOPED)
+
+# Consumers are worker operations, separate from the Swagger inventory.
+CONSUMERS = {
+    "clientcheck": ("Verify an issued OAuth client", ["verifyOAuthClient"]),
+    "verify": ("Verify an issued token", "verifyToken"),
+    "declare": ("Declare repository runner", "declareRepoRunner"),
+    "declarations": (
+        "Declare scoped runner",
+        ["declareAdminRunner", "declareOrgRunner", "declareUserRunner"],
+    ),
+    "enroll": (
+        "Enroll with a registration token",
+        ["enroll" + s + "Runner" for s in ("Admin", "Org", "User", "Repo")],
+    ),
+}
 
 
 def group(row):
@@ -225,6 +292,7 @@ def resource(row):
     path = row["path"]
     if "/actions/" in path and row["tag"] != "admin":
         return {
+            "miscellaneous": "Actions",
             "repository": "Repository",
             "user": "Account",
             "organization": "Organization",
@@ -267,6 +335,27 @@ def classify(row):
         + row["tag"]
     )
     row["documentation"] = "OPERATIONS.md#" + op.lower()
+    if op in SCOPED:
+        row["permission"] += (
+            " · dedicated "
+            + ("HTTP Basic" if op == "userGetTokens" else "Forgejo API")
+            + " connection · protected-forgejo-v2 + "
+            + SCOPED[op][2]
+        )
+        if op == "getActionsRun":
+            row["permission"] = (
+                "Automatic Actions job token · dedicated Forgejo job connection (15 minutes) · protected-forgejo-v2 + protected-read"
+            )
+        if op == "userVerifyGPGKey":
+            row["permission"] += " + protected-consume · matching sealed challenge"
+        if op.startswith("activitypub"):
+            row["permission"] = (
+                "Dedicated Forgejo actor · protected-forgejo-v2 + protected-forgejo-sign"
+            )
+            if not op.endswith("Inbox"):
+                row["permission"] += " + protected-read"
+            if op in OUTBOX_GET:
+                row["methodOverride"] = "GET"
     if row["deprecated"]:
         row["replacement"] = {
             "adminSearchRunJobs": "adminGetActionRunJobs",
@@ -279,15 +368,12 @@ def classify(row):
         row["permission"] = (
             "Use an origin-bound HTTP Basic account for the named user. Enter the numeric token ID only. Verify instance two-factor requirements before revoking."
         )
-    if op in BLOCKED:
-        row["blocked"] = BLOCKED[op]
-        return
     if "kind" not in row:
         key, title = group(row)
         name = resource(row)
         label = LABELS.get(op, row["summary"].strip().rstrip("."))
         if op in PROTECTED:
-            label = title
+            label = op if op in SCOPED else title
         if row["deprecated"]:
             label += " (deprecated)"
         row.update(

@@ -107,22 +107,54 @@ class Contract(unittest.TestCase):
             policy = manifest["execution"][kind]
             self.assertFalse(policy["automatic_retry"])
             if "protectedHttp" in schema:
-                action = schema["protectedHttp"]
+                profile = schema["protectedHttp"]
                 self.assertEqual(fields, {})
-                self.assertEqual(self.routes[action]["kind"], kind)
-                self.assertIn(
-                    "protected-input"
-                    if action == "updateRepoSecret"
-                    else "protected-capture",
-                    policy["requires"],
-                )
-                self.assertEqual(
-                    self.source[
-                        self.routes[action]["method"], self.routes[action]["path"]
-                    ]["operationId"],
-                    action,
-                )
-                choices.append(action)
+                scoped = isinstance(profile, list)
+                self.assertEqual("protected-forgejo-v2" in policy["requires"], scoped)
+                for action in profile if scoped else [profile]:
+                    if action.startswith(("declare", "enroll")) or action in (
+                        "verifyToken",
+                        "verifyOAuthClient",
+                    ):
+                        self.assertIn("protected-consume", policy["requires"])
+                        self.assertNotIn(action, self.routes)
+                        continue
+                    route = self.routes[action]
+                    self.assertEqual(route["kind"], kind)
+                    override = action in (
+                        "activitypubInstanceActorOutbox",
+                        "activitypubRepositoryOutbox",
+                    )
+                    if override:
+                        self.assertEqual(route["method"], "GET")
+                    if action.startswith("activitypub"):
+                        self.assertIn("protected-forgejo-sign", policy["requires"])
+                    self.assertEqual(
+                        self.source[
+                            "POST" if override else route["method"], route["path"]
+                        ]["operationId"],
+                        action,
+                    )
+                    expected = (
+                        "protected-capture"
+                        if (
+                            "RegistrationToken" in action
+                            or action == "getVerificationToken"
+                            or action.endswith("OAuth2Application")
+                            or action.startswith("register")
+                            or action
+                            in ("userCreateToken", "adminCreateUserAccessToken")
+                        )
+                        else "protected-read"
+                        if route["method"] == "GET"
+                        else "protected-forgejo-sign"
+                        if action.startswith("activitypub")
+                        else "protected-input"
+                    )
+                    self.assertIn(expected, policy["requires"])
+                    if action == "userVerifyGPGKey":
+                        self.assertIn("protected-consume", policy["requires"])
+                    choices.append(action)
                 continue
             self.assertEqual(schema["forgeCredential"], "forgejoApi")
             selector = fields["operation"]
@@ -205,8 +237,19 @@ class Contract(unittest.TestCase):
                 len(self.source),
                 "Incomplete Forgejo catalog: release blocked",
             )
+            overrides = {
+                "activitypubInstanceActorOutbox",
+                "activitypubRepositoryOutbox",
+            }
+            self.assertEqual(
+                {row["id"] for row in self.rows if row.get("methodOverride") == "GET"},
+                overrides,
+            )
             self.assertCountEqual(
-                ((r["method"], r["path"]) for r in self.routes.values()),
+                (
+                    ("POST" if r["id"] in overrides else r["method"], r["path"])
+                    for r in self.routes.values()
+                ),
                 self.source.keys(),
             )
 

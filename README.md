@@ -2,12 +2,12 @@
 
 ## Guided catalog · 1.0.0 development
 
-This local build maps 462 of the [512 inventoried operations](PROVENANCE.md)
-across 39 node types. The [operation index](OPERATIONS.md) lists the selector,
-filters and result for each mapping and explains the 50 unavailable operations.
-It is **not ready for release**. Use an isolated tenant and the compatible
-packer, server, worker and editor from the plan 317 or later development
-builds. `smoke.json` contains five inactive drafts pinned to the local
+This candidate maps all [512 inventoried operations](PROVENANCE.md)
+across 64 node types, including dedicated credential consumers. The
+[operation index](OPERATIONS.md) lists each selector, filter and result.
+For local verification use the packer, server, worker and editor at
+Wormation `85d8f4c0ce24de08271675166faac6fd070b45cb` or a compatible
+successor. `smoke.json` contains five inactive drafts pinned to the local
 component. Use a disposable Forgejo instance for testing.
 
 Approve the instance hostname and HTTP credentials. For **Forgejo**, approve
@@ -74,6 +74,43 @@ before enabling any destructive step.
   Check whether the instance requires an additional authentication factor;
   this build has no interactive second-factor prompt.
 
+### Protected bindings
+
+In the plugin settings choose **Protected HTTP bindings**, the action,
+the exact service root and a dedicated connection. Reusing an ordinary
+connection will prevent its use elsewhere. The editor offers approved
+targets for the selected connection. Select and confirm the same binding.
+These operations have no raw response mode.
+
+- Scoped actions need `protected-forgejo-v2` in addition to the grants
+  listed in the operation index. Token lists return IDs only. Hook and
+  mirror reads omit scripts, URLs, credentials and errors. The worker
+  emits one item per approved record. Use page and limit on the binding.
+- Store secret values, passwords and Git hook scripts as `protectedValue`
+  inputs. A script runs on the Forgejo server. Review it before binding.
+  Webhooks start disabled. Approve the HTTPS destination host separately
+  for webhooks, mirrors, repository imports and OAuth redirect URIs.
+- Issue tokens with explicit scopes including user read. Use **Verify an
+  issued token** to test a captured account. For registration tokens,
+  **Enroll with a registration token** must match the original scope and
+  runner name. Declare the resulting runner in that scope. Declaration
+  sets version `wormation` and clears labels. Confidential OAuth creation
+  and updates seal the client ID and secret. **Verify an issued OAuth
+  client** authenticates with an inactive introspection token.
+- **Read current Actions run ID** accepts a dedicated `forgejoJob` connection
+  with an automatic job token for up to 15 minutes after connection creation.
+  **Capture GPG challenge** binds a registered 16-digit uppercase key ID.
+  Obtain the same challenge as that user directly from Forgejo and sign
+  its bytes externally. Bind the original connection, key ID, captured
+  challenge and a protected JSON input containing `challenge` and
+  `armored_signature` to **Verify external GPG proof**.
+- Signed reads and sends require `protected-forgejo-sign`, the receiving
+  root and a separate approved actor host. A `forgejoActor` connection
+  holds the signing user URL and matching RSA key (base64 PKCS#8 DER).
+  Check ownership of the published `#main-key`. The worker sends only
+  the approved read or the fixed Announce (instance), Like (repository)
+  or Follow (user). Check federation settings on both instances.
+
 ### Draft upgrades
 
 Keep old releases installed. In a separate draft, review the target digest
@@ -94,7 +131,7 @@ candidate in a temporary directory. Pin the published SDK before release.
 ```sh
 python3 -B catalog.py --check
 python3 -B guided.py --check
-python3 -B test_contract.py
+REQUIRE_FULL_CATALOG=1 python3 -B test_contract.py
 cargo fmt --check
 cargo test --locked
 cargo clippy --locked --all-targets -- -D warnings
@@ -105,23 +142,25 @@ core=../../wormation
   --component plugin.wasm --output target/forgejo-guided.wormation-plugin
 python3 -B parity.py --wormation "$core" --bundle target/forgejo-guided.wormation-plugin
 python3 -B forgejo_probe.py
+python3 -B federation_probe.py
 python3 -B check_sdk.py ../../plugin-sdk/dist "$core/target/debug/wormation-server"
 ```
 
 Use a fresh pack output path. `parity.py` requires the core debug server,
-loopback fixture worker, `buf` and Docker. Add `--previous-bundle PATH` to
+loopback fixture worker, `buf`, Python 3.11+ with `cryptography` and Docker.
+The direct GPG probe also needs `gpg`. Add `--previous-bundle PATH` to
 verify an upgrade from 0.1.0 or 0.2.0 and a restore. When the digest changes,
 use `--export-smoke smoke.json` to save the tested examples and run again
 without that flag. `forgejo_probe.py` starts and removes its own pinned local
 Forgejo container. It probes the API directly; the plugin tests use loopback
-responses. Use core `9a8eb14f` or later for explicit fixture media types.
+responses. `federation_probe.py` creates two disposable instances.
 `guided_cases.py` checks the initial 13 actions. `installed_cases.py` checks
 the other mappings against the pinned API and records their IDs and the
 bundle digest in `target/expanded-results.json`. `--expanded-only` runs
 that second suite in isolation. See [the usability test script](USABILITY.md).
 
 The tag workflow requires `REQUIRE_FULL_CATALOG=1 python3 -B test_contract.py`.
-It blocks this partial build. Keep the 512-operation execution check, the
+Keep the 512-operation execution check, the
 participant review, sensitive-route review and release approval as separate
 requirements before tagging.
 

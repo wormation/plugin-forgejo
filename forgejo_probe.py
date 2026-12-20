@@ -4,6 +4,8 @@ import base64
 import json
 import secrets
 import subprocess
+import tempfile
+import time
 import urllib.error
 import urllib.request
 
@@ -48,11 +50,13 @@ def verify(container):
     )
     basic = "Basic " + base64.b64encode(f"fixture:{password}".encode()).decode()
 
-    def call(method, path, status=200, body=None, media="application/json"):
+    connection = basic
+
+    def call(method, path, status=200, body=None, media="application/json", auth=None):
         req = urllib.request.Request(
             root + path,
             method=method,
-            headers={"Authorization": basic, "Content-Type": media},
+            headers={"Authorization": auth or connection, "Content-Type": media},
             data=body
             if isinstance(body, bytes) or body is None
             else json.dumps(body).encode(),
@@ -78,8 +82,44 @@ def verify(container):
         except urllib.error.HTTPError as error:
             if status == 400 and error.code == 400:
                 return json.loads(error.read(1024)), error.headers
+            if path in ("/repos/migrate", "/repos/fixture/tools/push_mirrors"):
+                message = error.read(4096).lower()
+                print(
+                    "Failure categories:",
+                    [
+                        v
+                        for v in (
+                            "owner",
+                            "clone",
+                            "auth",
+                            "denied",
+                            "disabled",
+                            "address",
+                            "network",
+                            "git",
+                            "url",
+                            "service",
+                            "user",
+                            "timeout",
+                            "not found",
+                            "protocol",
+                            "forbidden",
+                            "failed",
+                            "private",
+                            "mirror",
+                            "invalid",
+                            "allowed",
+                            "refused",
+                        )
+                        if v.encode() in message
+                    ],
+                )
             raise RuntimeError(f"{method} {path}: HTTP {error.code}") from None
 
+    access, _ = call(
+        "POST", "/users/fixture/tokens", 201, {"name": "api-fixture", "scopes": ["all"]}
+    )
+    connection = "token " + access["sha1"]
     project = "/repos/fixture/tools"
     user, _ = call("GET", "/user")
     assert user["login"] == "fixture"
@@ -215,6 +255,21 @@ def verify(container):
         },
     )
     assert app["client_secret"] and "client_secret" not in h
+
+    def verify_client(application):
+        auth = application["client_id"] + ":" + application["client_secret"]
+        req = urllib.request.Request(
+            root.removesuffix("/api/v1") + "/login/oauth/introspect",
+            headers={
+                "Authorization": "Basic " + base64.b64encode(auth.encode()).decode()
+            },
+            data=b"token=wormation-validation",
+        )
+        with client.open(req, timeout=10) as res:
+            assert res.status == 200 and json.load(res)["active"] is False
+        print("Client authentication at OAuth introspection succeeded")
+
+    verify_client(app)
     stored, _ = call("GET", "/user/applications/oauth2/" + str(app["id"]))
     assert not stored.get("client_secret")
     applications, _ = call("GET", "/user/applications/oauth2")
@@ -232,6 +287,54 @@ def verify(container):
     )
     assert revised["name"] == "Revised" and "client_secret" not in h
     assert revised["client_secret"]
+    verify_client(revised)
+    challenge, h = call("GET", "/user/gpg_key_token")
+    assert h.get_content_type() == "text/plain" and challenge
+    print("GPG challenge length", len(challenge))
+    with tempfile.TemporaryDirectory() as home:
+
+        def gpg(*args, data=None):
+            return subprocess.run(
+                [
+                    "gpg",
+                    "--homedir",
+                    home,
+                    "--batch",
+                    "--quiet",
+                    "--pinentry-mode",
+                    "loopback",
+                    "--passphrase",
+                    "",
+                    *args,
+                ],
+                input=data,
+                stdout=subprocess.PIPE,
+                check=True,
+            ).stdout
+
+        gpg(
+            "--quick-generate-key",
+            "Fixture <fixture@example.test>",
+            "rsa2048",
+            "sign",
+            "1d",
+        )
+        key = gpg("--armor", "--export", "fixture@example.test").decode()
+        registered_key, _ = call(
+            "POST", "/user/gpg_keys", 201, {"armored_public_key": key}
+        )
+        signature = gpg("--armor", "--detach-sign", data=challenge).decode()
+        verified_key, _ = call(
+            "POST",
+            "/user/gpg_key_verify",
+            200,
+            {"key_id": registered_key["key_id"], "armored_signature": signature},
+        )
+        assert (
+            verified_key["verified"]
+            and verified_key["key_id"] == registered_key["key_id"]
+        )
+        print("GPG challenge verified", len(registered_key["key_id"]))
     call("POST", "/orgs", 201, {"username": "probes"})
     for scope in ("/user", "/orgs/probes"):
         for expected in (201, 204):
@@ -245,10 +348,94 @@ def verify(container):
     for scope in ("/user", "/orgs/probes", project, "/admin"):
         runner, h = call("POST", scope + "/actions/runners", 201, {"name": "checks"})
         assert runner["id"] and runner["uuid"] and runner["token"] and "token" not in h
+
+        def runner_rpc(action, data, headers=None):
+            req = urllib.request.Request(
+                root.removesuffix("/v1") + "/actions/runner.v1.RunnerService/" + action,
+                headers={
+                    "Content-Type": "application/json",
+                    "Connect-Protocol-Version": "1",
+                    **(headers or {}),
+                },
+                data=json.dumps(data).encode(),
+            )
+            with client.open(req, timeout=10) as res:
+                assert res.status == 200
+                result = json.load(res)
+                return result if action == "FetchTask" else result["runner"]
+
+        def declare(created):
+            result = runner_rpc(
+                "Declare",
+                {"version": "wormation", "labels": []},
+                {"X-Runner-UUID": created["uuid"], "X-Runner-Token": created["token"]},
+            )
+            assert result["uuid"] == created["uuid"] and result["id"] == str(
+                created["id"]
+            )
+
+        declare(runner)
+        if scope == project:
+            headers = {
+                "X-Runner-UUID": runner["uuid"],
+                "X-Runner-Token": runner["token"],
+            }
+            runner_rpc(
+                "Declare", {"version": "wormation", "labels": ["fixture"]}, headers
+            )
+            workflow = b"name: Local test\non: [push]\njobs:\n  check:\n    runs-on: fixture\n    steps:\n      - run: echo ok\n"
+            call(
+                "POST",
+                project + "/contents/.forgejo/workflows/test.yml",
+                201,
+                {"content": base64.b64encode(workflow).decode()},
+            )
+
+            def queued():
+                runs, _ = call("GET", project + "/actions/runs")
+                return bool(runs["workflow_runs"])
+
+            deadline = time.monotonic() + 15
+            while not queued():
+                assert time.monotonic() < deadline
+                time.sleep(0.25)
+            task = runner_rpc("FetchTask", {}, headers).get("task")
+            assert task and task["context"]["token"]
+            current, _ = call(
+                "GET", "/actions/run", auth="token " + task["context"]["token"]
+            )
+            assert (
+                current["id"] and current["repository"]["full_name"] == "fixture/tools"
+            )
+            print("Isolated job token returned its workflow run")
         runners, _ = call("GET", scope + "/actions/runners")
         assert not any(entry.get("token") for entry in runners)
         token, h = call("GET", scope + "/actions/runners/registration-token")
         assert token["token"] and "token" not in h
+        registered = runner_rpc(
+            "Register",
+            {
+                "name": "registered",
+                "token": token["token"],
+                "version": "wormation",
+                "labels": [],
+            },
+        )
+        declare(registered)
+        scoped, _ = call("GET", scope + "/actions/runners")
+        assert any(str(r["id"]) == registered["id"] for r in scoped)
+    legacy, _ = call("GET", "/admin/runners/registration-token")
+    declare(
+        runner_rpc(
+            "Register",
+            {
+                "name": "legacy",
+                "token": legacy["token"],
+                "version": "wormation",
+                "labels": [],
+            },
+        )
+    )
     issued, h = call(
         "POST",
         "/admin/users/fixture/tokens",
@@ -256,14 +443,116 @@ def verify(container):
         {"name": "probe", "scopes": ["read:user"]},
     )
     assert issued["id"] and issued["sha1"] and "sha1" not in h
+    verified, _ = call("GET", "/user", auth="token " + issued["sha1"])
+    assert verified["login"] == "fixture"
     for prefix in ("/admin", ""):
-        listed, _ = call("GET", prefix + "/users/fixture/tokens")
+        listed, _ = call(
+            "GET",
+            prefix + "/users/fixture/tokens",
+            auth=connection if prefix else basic,
+        )
         selected = next(entry for entry in listed if entry["id"] == issued["id"])
         assert not selected.get("sha1")
         assert selected["token_last_eight"] == issued["sha1"][-8:]
-    call("DELETE", "/users/fixture/tokens/" + str(issued["id"]), 204)
+    call("DELETE", "/users/fixture/tokens/" + str(issued["id"]), 204, auth=basic)
+    for scope in ("/user", "/orgs/probes", project, "/admin"):
+        settings = {
+            "config": {
+                "url": "https://example.org/hook",
+                "content_type": "json",
+                "secret": secrets.token_urlsafe(24),
+            },
+            "active": False,
+        }
+        hook, _ = call("POST", scope + "/hooks", 201, dict(settings, type="forgejo"))
+        route = scope + "/hooks/" + str(hook["id"])
+        edited, _ = call("PATCH", route, 200, settings)
+        stored, _ = call("GET", route)
+        listed, _ = call("GET", scope + "/hooks?page=1&limit=5")
+        assert stored["id"] == edited["id"] == hook["id"] and stored["active"] is False
+        assert isinstance(listed, list)
+        if scope != "/admin":
+            assert any(row["id"] == stored["id"] for row in listed)
+        else:
+            print("Administrator list count with inactive hook:", len(listed))
+    account, _ = call(
+        "POST",
+        "/admin/users",
+        201,
+        {
+            "username": "example",
+            "email": "example@example.test",
+            "password": secrets.token_urlsafe(32),
+            "must_change_password": True,
+        },
+    )
+    edited, _ = call(
+        "PATCH",
+        "/admin/users/example",
+        200,
+        {"password": secrets.token_urlsafe(32), "must_change_password": True},
+    )
+    assert edited["id"] == account["id"] and edited["login"] == "example"
+    hooks, _ = call("GET", project + "/hooks/git")
+    assert hooks
+    hook, _ = call("GET", project + "/hooks/git/" + hooks[0]["name"])
+    assert isinstance(hook["is_active"], bool)
+    print("Git hook names:", [entry["name"] for entry in hooks])
+    changed, _ = call(
+        "PATCH",
+        project + "/hooks/git/pre-receive",
+        200,
+        {"content": "# Fixture comment only\n"},
+    )
+    assert changed["name"] == "pre-receive" and changed["is_active"]
+    mirrors, _ = call("GET", project + "/push_mirrors?page=1&limit=5")
+    assert mirrors == []
+    remote = "http://127.0.0.1:3000/fixture/tools.git"
+    cloned, _ = call(
+        "POST",
+        "/repos/migrate",
+        201,
+        {
+            "service": "git",
+            "clone_addr": remote,
+            "repo_owner": "fixture",
+            "repo_name": "copy",
+            "private": True,
+            "auth_username": "fixture",
+            "auth_password": password,
+        },
+    )
+    assert cloned["full_name"] == "fixture/copy" and cloned["private"]
+    mirror, _ = call(
+        "POST",
+        project + "/push_mirrors",
+        200,
+        {
+            "remote_address": "http://127.0.0.1:3000/fixture/copy.git",
+            "remote_username": "fixture",
+            "remote_password": password,
+            "interval": "8h0m0s",
+            "sync_on_commit": False,
+        },
+    )
+    stored, _ = call("GET", project + "/push_mirrors/" + mirror["remote_name"])
+    listed, _ = call("GET", project + "/push_mirrors?page=1&limit=5")
+    assert listed[0]["remote_name"] == stored["remote_name"] == mirror["remote_name"]
+    print("Mirror fields:", sorted(stored), stored["remote_name"])
     actor, _ = call("GET", "/activitypub/actor")
     assert actor["id"]
+    for path in (
+        "/activitypub/actor/outbox",
+        f"/activitypub/repository-id/{info['id']}/outbox",
+    ):
+        req = urllib.request.Request(root + path, method="POST")
+        try:
+            client.open(req, timeout=10)
+        except urllib.error.HTTPError as error:
+            print("Swagger POST", path, error.code, error.headers.get("Allow"))
+            assert error.code == 405 and error.headers.get("Allow") == "GET"
+        else:
+            raise AssertionError("Unexpected POST outbox support")
     denial, _ = call("GET", f"/activitypub/user-id/{user['id']}/outbox", 400)
     assert denial["message"] == "request signature verification failed"
     print("Outbox requires a signed request. Its success contract remains unverified.")
@@ -285,6 +574,12 @@ if __name__ == "__main__":
         "FORGEJO__actions__ENABLED=true",
         "-e",
         "FORGEJO__federation__ENABLED=true",
+        "-e",
+        "FORGEJO__security__DISABLE_GIT_HOOKS=false",
+        "-e",
+        "FORGEJO__migrations__ALLOW_LOCALNETWORKS=true",
+        "-e",
+        "FORGEJO__migrations__ALLOW_UNENCRYPTED=true",
         "-e",
         "FORGEJO__database__DB_TYPE=sqlite3",
         IMAGE,

@@ -6,12 +6,10 @@ import json
 from pathlib import Path
 from urllib.parse import parse_qsl, quote, urlsplit
 
+import protected_cases
 from examples import BASE, pins
+from protected_cases import ISSUED, SECRET, TOKEN, UUID
 
-TOKEN = "fixture-forgejo-catalog-sentinel"
-SECRET = "fixture-protected-secret-sentinel"
-ISSUED = "fixture-issued-sentinel"
-UUID = "63da4d4b-5ed1-4f20-a4de-9bf0e1168c6a"
 FILE = b"abc\x00\xff"
 ROOT = "/forge/api/v1"
 REPO = ROOT + "/repos/team/tools"
@@ -178,17 +176,29 @@ def check(api, args, run):
     }
     completed = []
     sent = []
+    extra_headers = {}
+    repeated = False
+    actor = protected_cases.Actor()
 
     def respond(method, url, headers, raw):
         if url == "/source" and method == "GET":
             return 200, FILE
         assert headers["x-fixture-origin"] == "https://git.example.org"
-        assert headers["authorization"] == expected_auth
+        assert headers.get("authorization") == expected_auth
+        assert all(headers.get(k) == v for k, v in extra_headers.items())
         parts = urlsplit(url)
         query = sorted(parse_qsl(parts.query, keep_blank_values=True))
         sent.append((method, parts.path, query))
-        assert sent == [request[:3]], (op, sent, request[:3])
+        assert sent == [request[:3]] * len(sent) and len(sent) <= (
+            2 if repeated else 1
+        ), (op, sent, request[:3])
         body, mime = request[3:]
+        if (
+            parts.path.startswith("/forge/api/v1/activitypub/")
+            and op != "activitypubInstanceActor"
+        ):
+            actor.verify(method, parts.path, headers, raw, body)
+            return reply
         if mime == "multipart":
             boundary = (
                 headers["Content-Type"]
@@ -214,25 +224,31 @@ def check(api, args, run):
             assert (json.loads(raw) if mime == "application/json" else raw) == (
                 body if body is not None else b""
             ), op
-        return reply
+        return (200, []) if repeated and len(sent) == 1 else reply
 
     with api.tenant(respond) as call:
         plugin = api.install(call, args.bundle)
         assert set(kinds.values()) == set(plugin["kinds"])
-        call(
-            "PluginService/SetPluginActivation",
-            package="forgejo",
-            version="1.0.0",
-            installation=plugin["installation"],
-            enabled=True,
-            allowCredential=True,
-            hosts=["git.example.org"],
-            operations=[
-                dict(o, approved=True)
-                for o in plugin["operations"]
-                if not o["operation"].startswith("lookup:")
-            ],
-        )
+
+        def activate():
+            return call(
+                "PluginService/SetPluginActivation",
+                package="forgejo",
+                version="1.0.0",
+                installation=plugin["installation"],
+                enabled=True,
+                allowCredential=True,
+                hosts=["git.example.org", "sender.example.org"],
+                operations=[
+                    dict(o, approved=True)
+                    for o in plugin["operations"]
+                    if not o["operation"].startswith("lookup:")
+                ],
+            )
+
+        protected_cases.mixed_workers(call, activate)
+        protected_cases.mixed_workers(call, activate, "host:forgejo-signing-v1")
+        activate()
 
         def credential(kind, label="Review ", **fields):
             return call(
@@ -271,9 +287,59 @@ def check(api, args, run):
             )
             return {"credential": key, "binding": data["id"], "confirm": data["id"]}
 
+        def dispatch(
+            kind, fields, method, path, body, status, payload, auth, headers, repeat
+        ):
+            nonlocal request, reply, expected_auth, extra_headers, repeated
+            sent.clear()
+            parts = urlsplit(path)
+            request = (
+                method,
+                parts.path,
+                sorted(parse_qsl(parts.query)),
+                body,
+                "application/x-www-form-urlencoded"
+                if isinstance(body, bytes)
+                else "application/json"
+                if body is not None
+                else None,
+            )
+            reply = (status, payload)
+            if path.endswith("/gpg_key_token"):
+                reply = (status, payload, {"Content-Type": "text/plain; charset=utf-8"})
+            if "/activitypub/" in path:
+                reply = (status, payload, {"Content-Type": "application/ld+json"})
+            expected_auth = auth
+            extra_headers = headers
+            repeated = repeat
+            data = api.run(call, kind, fields, [{}, {}] if repeat else [{}])
+            assert len(sent) == (2 if repeat else 1), (op, data.get("error"))
+            return data
+
+        exercise = protected_cases.check(
+            api,
+            call,
+            plugin,
+            kinds,
+            binding,
+            dedicated,
+            basic,
+            secret,
+            dispatch,
+            credential,
+            sent,
+            actor,
+        )
         cases = [(op, r) for op, r in routes.items() if r.get("group")]
-        cases.sort(key=lambda pair: pair[1]["codec"] == "json")
+        cases.sort(
+            key=lambda pair: (
+                pair[1]["codec"] != "protected",
+                pair[1]["codec"] == "json",
+            )
+        )
         for op, route in cases:
+            repeated = False
+            extra_headers = {}
             kind = kinds[route["kind"]]
             expected_auth = "token " + TOKEN
             if op == "updateRepoSecret":
@@ -332,6 +398,10 @@ def check(api, args, run):
                     (201, {"id": 7, "token": ISSUED, "uuid": UUID}),
                     [{"id": 7, "captured": True}],
                 )
+            elif route["codec"] == "protected":
+                exercise(op)
+                completed.append(op)
+                continue
             else:
                 fields, request = fixture(spec, op, sources[op], route, account)
                 reply, expected = response(spec, op, sources[op])

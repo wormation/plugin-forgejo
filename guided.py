@@ -304,6 +304,7 @@ def generated():
     kinds = [
         "forgejo.repository",
         "forgejo.comments",
+        *["forgejo." + name for name in policy.CONSUMERS],
         *sorted({r["kind"] for r in rows.values() if "group" in r}),
     ]
     if len(routes) != sum("kind" in r for r in rows.values()) or len(kinds) > 64:
@@ -326,7 +327,15 @@ def generated():
     for kind in kinds:
         group = kind.split(".")[1]
         comments = group == "comments"
-        if group in ("repository", "comments"):
+        if group in policy.CONSUMERS:
+            label, profile = policy.CONSUMERS[group]
+            schema = {
+                "fields": [],
+                "protectedHttp": profile,
+                "requiredHttpCredential": True,
+            }
+            title = "Forgejo · " + label
+        elif group in ("repository", "comments"):
             actions = [rows[name] for name in GUIDED if rows[name]["kind"] == kind]
             schema = form(actions, comments)
             title = "Forgejo · Comments" if comments else "Forgejo"
@@ -346,12 +355,23 @@ def generated():
         ]
         mode = "ordinary"
         if "protectedHttp" in schema:
-            mode = schema["protectedHttp"]
+            profile = schema["protectedHttp"]
+            mode = "scoped" if isinstance(profile, list) else profile
             requirements = [
                 "http",
                 "required-http-credential",
-                policy.PROTECTED[mode][2],
+                "protected-consume"
+                if group in policy.CONSUMERS
+                else policy.PROTECTED[actions[0]["id"]][2],
             ]
+            if mode == "scoped":
+                requirements.append("protected-forgejo-v2")
+            if group == "enroll":
+                requirements.append("protected-capture")
+            if group == "proof":
+                requirements.append("protected-consume")
+            if group == "actorreads":
+                requirements.append("protected-forgejo-sign")
         elif "downloadEnvelope" in schema:
             mode = "download"
             requirements.extend(["binary-download", "download-envelope"])
@@ -431,6 +451,13 @@ def generated():
             docs.extend(
                 [f"Deprecated. See [{replacement}](#{replacement.lower()}).", ""]
             )
+        if "methodOverride" in r:
+            docs.extend(
+                [
+                    "Forgejo 17.0.4 returns 405 for the documented POST. This action uses signed GET.",
+                    "",
+                ]
+            )
         if "blocked" in r:
             docs.extend(["Unavailable: " + r["blocked"], ""])
             continue
@@ -453,10 +480,15 @@ def generated():
             result = "one file or one item per directory entry"
         selector = (
             r.get("resourceLabel", r["resource"].capitalize()) + " → "
-            if len({a["resource"] for a in rows.values() if a.get("kind") == r["kind"]})
+            if r["codec"] != "protected"
+            and len(
+                {a["resource"] for a in rows.values() if a.get("kind") == r["kind"]}
+            )
             > 1
             else ""
         )
+        if op in policy.SCOPED and policy.SCOPED[op][2] == "protected-read":
+            result = "approved metadata only, one item per record"
         docs.extend([f"`{r['kind']}` → {selector}{r['label']}. Output: {result}.", ""])
         if args:
             docs.extend(["Filters: " + args + ".", ""])

@@ -5,7 +5,7 @@ import re
 from collections import defaultdict
 
 from catalog import resolve
-from policy import DOWNLOADS, PROTECTED, UPLOADS
+from policy import DOWNLOADS, PROTECTED, SCOPED, UPLOADS
 
 
 def words(name):
@@ -94,6 +94,7 @@ def route(spec, row):
         key: row[key]
         for key in ["id", "kind", "resource", "method", "path", "collection", "codec"]
     }
+    r["method"] = row.get("methodOverride", row["method"])
     r["status"] = [int(s) for s in row["success"]]
     r["responses"] = {s: reply["type"] for s, reply in row["success"].items()}
     r["query"] = {}
@@ -121,7 +122,9 @@ def form(actions, routes):
     if first["id"] in PROTECTED:
         return {
             "fields": [],
-            "protectedHttp": first["id"],
+            "protectedHttp": [a["id"] for a in actions]
+            if first["id"] in SCOPED
+            else first["id"],
             "requiredHttpCredential": True,
         }
     ids = [a["choice"] for a in actions]

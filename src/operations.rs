@@ -13,10 +13,49 @@ pub(super) fn protected(
     // The host substitutes the approved public target for the entire config,
     // checks this exact request, performs dispatch and owns the returned items.
     let field = |k: &str| target[k].as_str().unwrap_or_default();
-    let root = format!("{}/api/v1", field("baseUrl"));
+    let action = if action == "scoped" {
+        field("action")
+    } else {
+        action
+    };
+    let base = field("baseUrl");
+    let root = format!("{base}/api/v1");
     let repo = format!("{root}/repos/{}/{}/actions", field("owner"), field("repo"));
     let name = field("name");
+    let account = field("account");
+    let endpoint = field("endpoint");
+    let rpc = format!("{base}/api/actions/runner.v1.RunnerService");
     let (method, url, body) = match action {
+        "verifyToken" => ("GET", format!("{root}/user"), Value::Null),
+        "userVerifyGPGKey" => (
+            "POST",
+            format!("{root}/user/gpg_key_verify"),
+            json!({"key_id":name}),
+        ),
+        "verifyOAuthClient" => (
+            "POST",
+            format!("{base}/login/oauth/introspect"),
+            Value::Null,
+        ),
+        "userCreateOAuth2Application" | "userUpdateOAuth2Application" => {
+            let body = json!({"name":name,"confidential_client":true,"redirect_uris":[endpoint]});
+            let url = format!("{root}/user/applications/oauth2");
+            if action == "userCreateOAuth2Application" {
+                ("POST", url, body)
+            } else {
+                ("PATCH", format!("{url}/{account}"), body)
+            }
+        }
+        "declareRepoRunner" | "declareUserRunner" | "declareOrgRunner" | "declareAdminRunner" => (
+            "POST",
+            format!("{rpc}/Declare"),
+            json!({"version":"wormation","labels":[]}),
+        ),
+        "enrollRepoRunner" | "enrollUserRunner" | "enrollOrgRunner" | "enrollAdminRunner" => (
+            "POST",
+            format!("{rpc}/Register"),
+            json!({"name":name,"version":"wormation","labels":[]}),
+        ),
         "updateRepoSecret" => ("PUT", format!("{repo}/secrets/{name}"), json!({})),
         "registerRepoRunner" => ("POST", format!("{repo}/runners"), json!({"name":name})),
         "userCreateToken" => (
@@ -24,15 +63,80 @@ pub(super) fn protected(
             format!("{root}/users/{}/tokens", field("account")),
             json!({"name":name,"scopes":target["scopes"]}),
         ),
-        _ => return Err(NodeError::Config("Unknown protected action".into())),
+        _ => {
+            let invalid = || NodeError::Config("Unknown protected action".into());
+            let route: Value =
+                serde_json::from_str(crate::registry::route(action).ok_or_else(invalid)?)
+                    .map_err(|_| invalid())?;
+            if route["codec"] != "protected" {
+                return Err(invalid());
+            }
+            let mut path = route["path"].as_str().ok_or_else(invalid)?.to_owned();
+            for (key, value) in [
+                ("org", field("owner")),
+                ("owner", field("owner")),
+                ("repo", field("repo")),
+                ("username", account),
+                ("user-id", account),
+                ("repository-id", account),
+                ("activity-id", name),
+                ("id", name),
+                ("name", name),
+                ("secretname", name),
+            ] {
+                path = path.replace(&format!("{{{key}}}"), value);
+            }
+            let mut url = format!("{root}{path}");
+            for key in ["page", "limit"] {
+                if let Some(n) = target[key].as_u64().filter(|n| *n != 0) {
+                    url.push(if url.contains('?') { '&' } else { '?' });
+                    url.push_str(&format!("{key}={n}"));
+                }
+            }
+            let method = match route["method"].as_str() {
+                Some("GET") => "GET",
+                Some("POST") => "POST",
+                Some("PATCH") => "PATCH",
+                Some("PUT") => "PUT",
+                _ => return Err(invalid()),
+            };
+            let body = match action {
+                "updateOrgSecret" | "updateUserSecret" | "repoEditGitHook" => json!({}),
+                "registerOrgRunner" | "registerAdminRunner" | "registerUserRunner" => {
+                    json!({"name":name})
+                }
+                "adminCreateUserAccessToken" => json!({"name":name,"scopes":target["scopes"]}),
+                "adminCreateUser" => {
+                    json!({"username":account,"email":field("email"),"must_change_password":true})
+                }
+                "adminEditUser" => json!({"must_change_password":true}),
+                "repoAddPushMirror" => {
+                    json!({"remote_address":endpoint,"remote_username":account,"interval":"8h0m0s","sync_on_commit":false})
+                }
+                "repoMigrate" => {
+                    json!({"service":"git","clone_addr":endpoint,"auth_username":account,"repo_owner":field("owner"),"repo_name":field("repo"),"private":true})
+                }
+                _ if action.ends_with("CreateHook") || action.ends_with("EditHook") => {
+                    let mut b =
+                        json!({"active":false,"config":{"url":endpoint,"content_type":"json"}});
+                    if method == "POST" {
+                        b["type"] = json!("forgejo");
+                    }
+                    b
+                }
+                _ if method == "GET" || action.starts_with("activitypub") => Value::Null,
+                _ => return Err(invalid()),
+            };
+            (method, url, body)
+        }
     };
     let req = host::HttpRequest {
         method: method.into(),
         url,
         headers: vec![],
-        body: Some(body.to_string().into_bytes()),
+        body: (!body.is_null()).then(|| body.to_string().into_bytes()),
         timeout_ms: 30000,
-        max_response_bytes: 65536,
+        max_response_bytes: JSON_LIMIT,
     };
     for port in &ctx.inputs {
         let items: Vec<serde::de::IgnoredAny> = serde_json::from_str(&port.items)

@@ -20,11 +20,11 @@ jobs:
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked
       - id: build
-        uses: wormation/plugin-release-action@ba956b8bf042c1f4003c60ac531af307f2b3f15a
+        uses: wormation/plugin-release-action@e0911130caafb6180b75f7aa6cc774ff43247e7c
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           repository: wormation/wormation
-          ref: 9a8eb14f5bdde0430fe2beb8cb8c0158f0d57754
+          ref: 85d8f4c0ce24de08271675166faac6fd070b45cb
           path: core
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
@@ -41,6 +41,7 @@ jobs:
           pnpm install --frozen-lockfile
           cargo build --locked -p wormation-server
           python3 -B crates/plugin-host/fixtures/mock_worker.py
+      - run: python3 -m pip install cryptography==51.0.1
       - name: Exercise every mapped operation with a disposable tenant
         env:
           BUNDLE: ${{ steps.build.outputs.bundle-path }}

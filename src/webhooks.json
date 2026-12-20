@@ -1,0 +1,1 @@
+{"fields":[],"protectedHttp":["adminCreateHook","adminEditHook","orgCreateHook","orgEditHook","repoCreateHook","repoEditHook","userCreateHook","userEditHook"],"requiredHttpCredential":true}
