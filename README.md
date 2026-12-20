@@ -1,11 +1,13 @@
 # Forgejo for Wormation
 
-## Guided prototype · 1.0.0 development
+## Guided catalog · 1.0.0 development
 
-This local build exposes 13 of the [512 inventoried operations](PROVENANCE.md).
+This local build maps 462 of the [512 inventoried operations](PROVENANCE.md)
+across 39 node types. The [operation index](OPERATIONS.md) lists the selector,
+filters and result for each mapping and explains the 50 unavailable operations.
 It is **not ready for release**. Use an isolated tenant and the compatible
 packer, server, worker and editor from the plan 317 or later development
-builds. `smoke.json` contains five inactive drafts pinned to the prototype
+builds. `smoke.json` contains five inactive drafts pinned to the local
 component. Use a disposable Forgejo instance for testing.
 
 Approve the instance hostname and HTTP credentials. For **Forgejo**, approve
@@ -38,6 +40,40 @@ Both writes in the examples are disabled. Rebind the connection and inspect
 the instance, repository and data before enabling them. Verify any uncertain
 write directly in Forgejo before retrying.
 
+### Extended operations and permissions
+
+Find a node by task, such as **Forgejo · Pull requests** or **Forgejo ·
+Files**. Select a resource when offered, then choose the operation. For
+example, use **Get file or directory** with `team/tools` and `src`. The
+directory produces one item per entry. Use `{{ $json.path }}` for its path.
+A file gives one record. Verify the count first and confirm the exact action
+before enabling any destructive step.
+
+- Use the fields for individual changes or choose JSON for nested objects,
+  arrays and explicit clears. Additional options accepts the listed query
+  keys. Use one source per filter. Map large integer IDs as decimal text.
+- All kinds disable automatic retries. Paged and binary kinds allow 16
+  calls per invocation. Batched kinds use windows of 15, with up to 1,024
+  inputs. Use a Loop to bound fan-out. Check `manifest.toml` for the
+  requirements per kind. API scopes still apply; administration needs
+  an instance administrator. Keep these connections separate.
+- **Attachment uploads** needs `binary-upload`, `binary-upload-form-data`
+  and `binary-upload-raw`. File modes use the current input's `binary.id`.
+  The file limit is 5,000,000 bytes and the reply limit is 64 KiB. Match
+  the instance's allowed file types. A release can instead link a public
+  HTTPS URL without a query string. Downloads require `binary-download`.
+- **Set repository secret** requires an approved protected input. **Create
+  access token** and **Register repository runner** require protected capture.
+  An administrator binds a dedicated connection, exact target and source or
+  new destination in the plugin settings. Review and confirm the same
+  binding in the flow. Outputs are public receipts only. After an uncertain
+  write, ask an administrator to verify or revoke it and reconcile the
+  binding before retrying.
+- Account token creation and revocation use separate origin-bound Basic
+  connections. Revoke by numeric ID. Never enter token text in a workflow.
+  Check whether the instance requires an additional authentication factor;
+  this build has no interactive second-factor prompt.
+
 ### Draft upgrades
 
 Keep old releases installed. In a separate draft, review the target digest
@@ -51,7 +87,7 @@ Restore the old revision to roll back; avoid replaying writes.
 
 ### Reproduce locally
 
-The standalone prototype uses the released SDK 0.3.0 with `guest-v3` and
+The standalone build uses the released SDK 0.3.0 with `guest-v3` and
 `forms`. `check_sdk.py` verifies the same sources against the packaged 0.4.0
 candidate in a temporary directory. Pin the published SDK before release.
 
@@ -78,7 +114,11 @@ verify an upgrade from 0.1.0 or 0.2.0 and a restore. When the digest changes,
 use `--export-smoke smoke.json` to save the tested examples and run again
 without that flag. `forgejo_probe.py` starts and removes its own pinned local
 Forgejo container. It probes the API directly; the plugin tests use loopback
-responses. See [the prototype test script](USABILITY.md).
+responses. Use core `9a8eb14f` or later for explicit fixture media types.
+`guided_cases.py` checks the initial 13 actions. `installed_cases.py` checks
+the other mappings against the pinned API and records their IDs and the
+bundle digest in `target/expanded-results.json`. `--expanded-only` runs
+that second suite in isolation. See [the usability test script](USABILITY.md).
 
 The tag workflow requires `REQUIRE_FULL_CATALOG=1 python3 -B test_contract.py`.
 It blocks this partial build. Keep the 512-operation execution check, the

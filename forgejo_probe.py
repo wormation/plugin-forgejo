@@ -220,6 +220,48 @@ def verify(container):
     applications, _ = call("GET", "/user/applications/oauth2")
     assert any(entry["id"] == app["id"] for entry in applications)
     assert all(not entry.get("client_secret") for entry in applications)
+    revised, h = call(
+        "PATCH",
+        "/user/applications/oauth2/" + str(app["id"]),
+        200,
+        {
+            "name": "Revised",
+            "confidential_client": True,
+            "redirect_uris": ["https://example.org/callback"],
+        },
+    )
+    assert revised["name"] == "Revised" and "client_secret" not in h
+    assert revised["client_secret"]
+    call("POST", "/orgs", 201, {"username": "probes"})
+    for scope in ("/user", "/orgs/probes"):
+        for expected in (201, 204):
+            receipt, _ = call(
+                "PUT",
+                scope + "/actions/secrets/PROBE",
+                expected,
+                {"data": secrets.token_urlsafe(24)},
+            )
+            assert not receipt
+    for scope in ("/user", "/orgs/probes", project, "/admin"):
+        runner, h = call("POST", scope + "/actions/runners", 201, {"name": "checks"})
+        assert runner["id"] and runner["uuid"] and runner["token"] and "token" not in h
+        runners, _ = call("GET", scope + "/actions/runners")
+        assert not any(entry.get("token") for entry in runners)
+        token, h = call("GET", scope + "/actions/runners/registration-token")
+        assert token["token"] and "token" not in h
+    issued, h = call(
+        "POST",
+        "/admin/users/fixture/tokens",
+        201,
+        {"name": "probe", "scopes": ["read:user"]},
+    )
+    assert issued["id"] and issued["sha1"] and "sha1" not in h
+    for prefix in ("/admin", ""):
+        listed, _ = call("GET", prefix + "/users/fixture/tokens")
+        selected = next(entry for entry in listed if entry["id"] == issued["id"])
+        assert not selected.get("sha1")
+        assert selected["token_last_eight"] == issued["sha1"][-8:]
+    call("DELETE", "/users/fixture/tokens/" + str(issued["id"]), 204)
     actor, _ = call("GET", "/activitypub/actor")
     assert actor["id"]
     denial, _ = call("GET", f"/activitypub/user-id/{user['id']}/outbox", 400)

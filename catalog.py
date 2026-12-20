@@ -7,6 +7,8 @@ import re
 from collections import Counter
 from pathlib import Path
 
+import policy
+
 ROOT = Path(__file__).resolve().parent
 SHA256 = "d8223d2e7ab7d69c7963139309e262d5d1ffbf00eeba45b426b410c14ab19c98"
 VERSION = "17.0.4+gitea-1.22.0"
@@ -162,8 +164,19 @@ def inventory(spec):
                     choice=LEGACY.get(name, name),
                     label=label,
                 )
+            policy.classify(row)
             operations[name] = row
-    unknown = (GUIDED.keys() | WRAPPERS.keys() | LEGACY.keys()) - operations.keys()
+    unknown = (
+        GUIDED.keys()
+        | WRAPPERS.keys()
+        | LEGACY.keys()
+        | policy.LABELS.keys()
+        | policy.BLOCKED.keys()
+        | policy.PROTECTED.keys()
+        | policy.DOWNLOADS
+        | policy.UPLOADS
+        | policy.PREDICATES
+    ) - operations.keys()
     if unknown:
         raise ValueError(f"Unknown overrides: {unknown}")
     counts = Counter(p["in"] for row in operations.values() for p in row["parameters"])

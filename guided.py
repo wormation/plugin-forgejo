@@ -1,8 +1,10 @@
-"""Generate the first guided forms and their matching request contracts."""
+"""Generate guided forms, request contracts and the operation index offline."""
 
 import argparse
 import json
 
+import controls
+import policy
 from catalog import GUIDED, ROOT, inventory, load
 
 RESOURCES = {
@@ -294,23 +296,44 @@ def form(actions, comments):
 
 
 def generated():
-    rows = inventory(load())
-    routes = {}
+    spec = load()
+    rows = inventory(spec)
+    routes = {
+        r["choice"]: controls.route(spec, r) for r in rows.values() if "kind" in r
+    }
+    kinds = [
+        "forgejo.repository",
+        "forgejo.comments",
+        *sorted({r["kind"] for r in rows.values() if "group" in r}),
+    ]
+    if len(routes) != sum("kind" in r for r in rows.values()) or len(kinds) > 64:
+        raise ValueError("Duplicate operation or too many kinds")
+    registry = [
+        "// Generated offline by guided.py.",
+        "#[rustfmt::skip]",
+        "pub const FORMS: &[(&str, &str, &str, &str)] = &[",
+    ]
     manifest = [
         'id = "forgejo"',
         'version = "1.0.0"',
-        'kinds = ["forgejo.repository", "forgejo.comments"]',
+        f"kinds = {json.dumps(kinds)}",
         "hosts = []",
         "tenant_hosts = true",
         "http_credential = true",
         'icon = "brand:forgejo"',
         'protocol = "0.3.0"',
     ]
-    for group in ("repository", "comments"):
-        kind = f"forgejo.{group}"
+    for kind in kinds:
+        group = kind.split(".")[1]
         comments = group == "comments"
-        actions = [rows[name] for name in GUIDED if rows[name]["kind"] == kind]
-        schema = form(actions, comments)
+        if group in ("repository", "comments"):
+            actions = [rows[name] for name in GUIDED if rows[name]["kind"] == kind]
+            schema = form(actions, comments)
+            title = "Forgejo · Comments" if comments else "Forgejo"
+        else:
+            actions = [row for row in rows.values() if row.get("kind") == kind]
+            schema = controls.form(actions, routes)
+            title = "Forgejo · " + actions[0]["group"]
         encoded = json.dumps(schema, separators=(",", ":"), ensure_ascii=False)
         if len(encoded.encode()) > 32768:
             raise ValueError(f"Oversize form: {kind}")
@@ -321,10 +344,29 @@ def generated():
             "required-http-credential",
             "forgejo-api",
         ]
-        requirements.extend(
-            ["batch"]
-            if comments
-            else ["dependent-choices", "binary-download", "download-envelope"]
+        mode = "ordinary"
+        if "protectedHttp" in schema:
+            mode = schema["protectedHttp"]
+            requirements = [
+                "http",
+                "required-http-credential",
+                policy.PROTECTED[mode][2],
+            ]
+        elif "downloadEnvelope" in schema:
+            mode = "download"
+            requirements.extend(["binary-download", "download-envelope"])
+        elif "uploadFormats" in schema:
+            mode = "upload"
+            requirements.extend(
+                ["binary-upload", "binary-upload-form-data", "binary-upload-raw"]
+            )
+        elif not any(r["paging"] for r in actions):
+            mode = "batch"
+            requirements.append("batch")
+        if any("dependsOn" in f for f in schema["fields"]):
+            requirements.append("dependent-choices")
+        registry.append(
+            f'    ("{kind}", "{title}", "{mode}", include_str!("{group}.json")),'
         )
         for field in schema["fields"]:
             if "lookup" in field:
@@ -340,21 +382,85 @@ def generated():
             "automatic_retry = false",
             f"requires = {json.dumps(requirements)}",
         ]
-        for r in actions:
-            route = {
-                key: r[key]
-                for key in ["id", "kind", "resource", "method", "path", "collection"]
-            }
-            route["status"] = [int(s) for s in r["success"]]
-            route["query"] = {
-                p["name"]: p for p in r["parameters"] if p["in"] == "query"
-            }
-            for param in route["query"].values():
-                for key in ("in", "description", "name"):
-                    param.pop(key, None)
-            routes[r["choice"]] = route
     yield "manifest.toml", "\n".join(manifest) + "\n"
-    yield "src/routes.json", json.dumps(routes, indent=2) + "\n"
+    # Keep only the selected request contract in guest memory per invocation.
+    registry.extend(
+        [
+            "];",
+            "",
+            "#[rustfmt::skip]",
+            "pub fn route(choice: &str) -> Option<&'static str> {",
+            "    let range = match choice {",
+        ]
+    )
+    data = "{\n"
+    for choice, r in sorted(routes.items()):
+        data += f'  "{choice}": '
+        start = len(data)
+        data += json.dumps(r, separators=(",", ":"))
+        registry.append(f'        "{choice}" => {start}..{len(data)},')
+        data += ",\n"
+    registry.extend(
+        [
+            "        _ => return None,",
+            "    };",
+            '    include_str!("routes.json").get(range)',
+            "}",
+        ]
+    )
+    yield "src/registry.rs", "\n".join(registry) + "\n"
+    yield "src/routes.json", data[:-2] + "\n}\n"
+    docs = [
+        "# Forgejo operation index",
+        "",
+        f"{len(routes)} of {len(rows)} operations have request mappings. See PROVENANCE.md for verification limits.",
+        "",
+        "Lists emit one item per entry. Check the count before connecting writes. Use `{{ $json.id }}` for an ID, `{{ $json.number }}` for an issue number, and `{{ $json.binary.id }}` for a download. Raw mode returns one page.",
+        "",
+        "Choose a saved connection with the listed permissions. Instance and repository policies can require additional permissions. Each protected action requires its own approved binding.",
+        "",
+    ]
+    for op, r in sorted(rows.items()):
+        docs.extend(
+            [f"## {op}", "", f"`{r['method']} {r['path']}` · {r['permission']}", ""]
+        )
+        if r["deprecated"]:
+            replacement = r["replacement"]
+            if rows[replacement]["deprecated"]:
+                raise ValueError(f"Deprecated replacement for {op}")
+            docs.extend(
+                [f"Deprecated. See [{replacement}](#{replacement.lower()}).", ""]
+            )
+        if "blocked" in r:
+            docs.extend(["Unavailable: " + r["blocked"], ""])
+            continue
+        args = ", ".join(
+            f"`{p['name']}` ({p.get('type', 'JSON')})"
+            for p in r["parameters"]
+            if p["in"] == "query"
+        )
+        result = (
+            "one item per entry"
+            if r["collection"]
+            else {
+                "download": "one binary reference",
+                "protected": "one public receipt",
+                "predicate": "one boolean value",
+                "logs": "text or one item per NDJSON record",
+            }.get(r["codec"], "one result")
+        )
+        if op == "repoGetContents":
+            result = "one file or one item per directory entry"
+        selector = (
+            r.get("resourceLabel", r["resource"].capitalize()) + " → "
+            if len({a["resource"] for a in rows.values() if a.get("kind") == r["kind"]})
+            > 1
+            else ""
+        )
+        docs.extend([f"`{r['kind']}` → {selector}{r['label']}. Output: {result}.", ""])
+        if args:
+            docs.extend(["Filters: " + args + ".", ""])
+    yield "OPERATIONS.md", "\n".join(docs).rstrip() + "\n"
 
 
 if __name__ == "__main__":

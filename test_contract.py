@@ -3,6 +3,7 @@
 import hashlib
 import json
 import os
+import re
 import tomllib
 import unittest
 from collections import Counter
@@ -96,16 +97,39 @@ class Contract(unittest.TestCase):
         manifest = tomllib.loads((ROOT / "manifest.toml").read_text())
         self.assertCountEqual(manifest["kinds"], manifest["execution"].keys())
         choices = []
+        self.assertLessEqual(len(manifest["kinds"]), 64)
         for kind in manifest["kinds"]:
             filename = "src/" + kind.removeprefix("forgejo.") + ".json"
             self.assertLessEqual((ROOT / filename).stat().st_size, 32768)
             schema = read(filename)
             fields = {f["name"]: f for f in schema["fields"]}
             self.assertEqual(len(fields), len(schema["fields"]))
-            self.assertEqual(schema["forgeCredential"], "forgejoApi")
             policy = manifest["execution"][kind]
             self.assertFalse(policy["automatic_retry"])
+            if "protectedHttp" in schema:
+                action = schema["protectedHttp"]
+                self.assertEqual(fields, {})
+                self.assertEqual(self.routes[action]["kind"], kind)
+                self.assertIn(
+                    "protected-input"
+                    if action == "updateRepoSecret"
+                    else "protected-capture",
+                    policy["requires"],
+                )
+                self.assertEqual(
+                    self.source[
+                        self.routes[action]["method"], self.routes[action]["path"]
+                    ]["operationId"],
+                    action,
+                )
+                choices.append(action)
+                continue
+            self.assertEqual(schema["forgeCredential"], "forgejoApi")
             selector = fields["operation"]
+            names = [
+                (tuple(o.get("parents", [])), o["label"]) for o in selector["options"]
+            ]
+            self.assertEqual(len(names), len(set(names)), kind)
             self.assertTrue(selector["searchable"])
             self.assertFalse(selector["runtimeExpression"])
             if "resource" in fields:
@@ -126,7 +150,23 @@ class Contract(unittest.TestCase):
                     self.assertEqual(route["method"], "GET")
                 op = self.source[route["method"], route["path"]]
                 self.assertEqual(route["id"], op["operationId"])
-                self.assertEqual(route["id"], GUIDED[choice])
+                self.assertEqual(route["id"], GUIDED.get(choice, choice))
+                if choice not in GUIDED:
+                    for field in [
+                        *route["pathFields"].values(),
+                        *route.get("bodyFields", {}).values(),
+                        *route["queryFields"].values(),
+                    ]:
+                        self.assertIn(choice, fields[field]["showIf"]["operation"])
+                    if (
+                        route["method"] != "GET"
+                        or op.get("deprecated")
+                        or op["tags"][0] == "admin"
+                    ):
+                        self.assertTrue(route["confirm"])
+                        self.assertEqual(
+                            fields["confirm_" + choice]["options"][0]["value"], choice
+                        )
                 self.assertCountEqual(
                     route["status"],
                     [int(k) for k in op["responses"] if k.startswith("2")],
@@ -144,10 +184,19 @@ class Contract(unittest.TestCase):
                     },
                 )
                 self.assertEqual(
-                    choice in fields["useRawData"]["showIf"]["operation"],
-                    choice != "file",
+                    "useRawData" in fields
+                    and choice
+                    in fields["useRawData"]
+                    .get("showIf", {})
+                    .get("operation", [choice]),
+                    route["codec"] != "download",
                 )
-        self.assertCountEqual(choices, GUIDED.keys())
+        self.assertTrue(set(GUIDED) <= set(choices))
+        self.assertCountEqual(
+            [row["id"] for row in self.rows if "blocked" in row]
+            + [r["id"] for r in self.routes.values()],
+            [op["operationId"] for op in self.source.values()],
+        )
         self.assertCountEqual(choices, self.routes.keys())
         self.assertCountEqual(choices, [r["choice"] for r in self.rows if "kind" in r])
         if os.environ.get("REQUIRE_FULL_CATALOG") == "1":
@@ -160,6 +209,47 @@ class Contract(unittest.TestCase):
                 ((r["method"], r["path"]) for r in self.routes.values()),
                 self.source.keys(),
             )
+
+    def test_docs_and_unavailable_operations(self):
+        index = (ROOT / "OPERATIONS.md").read_text()
+        sections = re.split(r"^## (\w+)\n", index, flags=re.MULTILINE)
+        self.assertCountEqual(sections[1::2], [r["id"] for r in self.rows])
+        content = dict(zip(sections[1::2], sections[2::2], strict=True))
+        for row in self.rows:
+            doc = content[row["id"]]
+            self.assertIn(f"`{row['method']} {row['path']}`", doc)
+            self.assertIn(row["permission"], doc)
+            if row["deprecated"]:
+                self.assertIn(row["replacement"], doc)
+            if "blocked" in row:
+                self.assertNotIn("kind", row)
+                self.assertIn("Unavailable: " + row["blocked"], doc)
+            else:
+                self.assertIn(row["kind"], doc)
+                self.assertIn(row["label"], doc)
+
+    def test_smoke_examples_differ_from_generator_only_by_the_local_digest(self):
+        from unittest.mock import patch
+
+        from examples import examples
+
+        fixture = read("smoke.json")
+        kinds = {
+            node["type"]
+            for flow in fixture["flows"]
+            for node in flow["definition"]["nodes"]
+            if node["type"].startswith("tenantpkg.")
+        }
+        digests = {kind.split(":")[-1] for kind in kinds}
+        self.assertEqual(len(digests), 1)
+        digest = digests.pop()
+        self.assertRegex(digest, "^[0-9a-f]{64}$")
+        pins = {
+            kind: f"tenantpkg.forgejo.{kind}@1.0.0:{digest}"
+            for kind in ["forgejo.repository", "forgejo.comments"]
+        }
+        with patch("examples.pins", return_value=pins):
+            self.assertEqual(fixture, examples(None))
 
 
 if __name__ == "__main__":

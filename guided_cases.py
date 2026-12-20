@@ -20,9 +20,17 @@ def describe(call, kinds):
         scopes=["flows:read", "credentials:read"],
     )["token"]
     routes = json.loads(Path("src/routes.json").read_text())
-    for resource in sorted({route["resource"] for route in routes.values()}):
+    for group, resource in sorted(
+        {
+            (r["kind"], r["resource"])
+            for r in routes.values()
+            if r["codec"] != "protected"
+        }
+    ):
         subset = {
-            key: row for key, row in routes.items() if row["resource"] == resource
+            key: row
+            for key, row in routes.items()
+            if row["resource"] == resource and row["kind"] == group
         }
         kind = kinds[next(iter(subset.values()))["kind"]]
         args = {"type": kind, "config": {"resource": resource}}
@@ -53,7 +61,8 @@ def describe(call, kinds):
         info = json.loads(data)["result"]["structuredContent"]
         fields = {f["name"]: f for f in info["configSchema"]["fields"]}
         assert {o["value"] for o in fields["operation"]["options"]} == subset.keys()
-        assert fields["repo"]["lookup"] == "repositories"
+        if "repo" in fields:
+            assert fields["repo"]["lookup"] == "repositories"
         assert "forgejoApi" in info["credentials"][0]["types"]
     print("MCP filtered every resource to its declared operations")
 
@@ -399,6 +408,7 @@ def check(api, args, save, run):
             and len(json.loads(data["itemsJson"])[0]["body"]["data"]) == 2
         )
         routes = json.loads(Path("src/routes.json").read_text())
+        routes = {k: v for k, v in routes.items() if not v.get("group")}
         expected = {
             (
                 r["method"],

@@ -4,6 +4,8 @@ use wormation_plugin_sdk::guest_v3::{self as api, *};
 
 mod calls;
 mod inputs;
+mod operations;
+mod registry;
 use inputs::request;
 
 const KIND: &str = "forgejo.repository";
@@ -16,80 +18,137 @@ struct Forgejo;
 
 impl api::exports::wormation::node::node::Guest for Forgejo {
     fn descriptors() -> Vec<Descriptor> {
-        [
-            (
-                KIND,
-                "Forgejo",
-                "Find repositories, triage issues, inspect builds and download files.",
-                Capability::BinaryDownload,
-                include_str!("repository.json"),
-            ),
-            (
-                COMMENTS,
-                "Forgejo · Comments",
-                "Add one comment per incoming issue or pull request.",
-                Capability::Batch,
-                include_str!("comments.json"),
-            ),
-        ]
-        .into_iter()
-        .map(|(kind, name, description, capability, schema)| Descriptor {
-            kind: kind.into(),
-            display_name: name.into(),
-            category: "Integrations".into(),
-            description: description.into(),
-            icon: "brand:forgejo".into(),
-            inputs: vec!["main".into()],
-            outputs: vec!["main".into()],
-            dynamic_outputs: false,
-            automatic_retry: false,
-            requires: vec![capability, Capability::Http, Capability::Expressions],
-            config_schema: schema.trim_end().into(),
-        })
-        .collect()
+        registry::FORMS
+            .iter()
+            .map(|&(kind, name, mode, schema)| {
+                let mut requires = vec![Capability::Http];
+                match mode {
+                    "download" => {
+                        requires.extend([Capability::BinaryDownload, Capability::Expressions])
+                    }
+                    "upload" => {
+                        requires.extend([Capability::BinaryUpload, Capability::Expressions])
+                    }
+                    "batch" => requires.extend([Capability::Batch, Capability::Expressions]),
+                    "ordinary" => requires.push(Capability::Expressions),
+                    _ => {}
+                }
+                let description = match kind {
+                    KIND => "Find repositories, triage issues, inspect builds and download files."
+                        .into(),
+                    COMMENTS => "Add one comment per incoming issue or pull request.".into(),
+                    _ if requires.len() == 1 => {
+                        format!("{name} with a dedicated administrator-approved binding.")
+                    }
+                    _ => format!(
+                        "Choose an action in {name} and check its result before connecting a write."
+                    ),
+                };
+                Descriptor {
+                    kind: kind.into(),
+                    display_name: name.into(),
+                    category: "Integrations".into(),
+                    description,
+                    icon: "brand:forgejo".into(),
+                    inputs: vec!["main".into()],
+                    outputs: vec!["main".into()],
+                    dynamic_outputs: false,
+                    automatic_retry: false,
+                    requires,
+                    config_schema: schema.trim_end().into(),
+                }
+            })
+            .collect()
     }
     fn output_ports(_: String, _: String) -> Vec<String> {
         vec!["main".into()]
     }
     fn execute(kind: String, ctx: Context) -> Result<NodeResult, NodeError> {
-        if ctx.resumed || ctx.batch.is_some() != (kind == COMMENTS) {
+        let mode = registry::FORMS
+            .iter()
+            .find(|f| f.0 == kind)
+            .ok_or_else(|| NodeError::Config("Unknown kind".into()))?
+            .2;
+        if ctx.resumed || ctx.batch.is_some() != (mode == "batch") {
             return Err(NodeError::Config(
                 "Expected a fresh Forgejo invocation".into(),
             ));
         }
         let config: Value = serde_json::from_str(&ctx.config)
             .map_err(|_| NodeError::Config("Invalid configuration".into()))?;
-        let routes: Value =
-            serde_json::from_str(include_str!("routes.json")).expect("generated routes");
-        let (base, operation, raw) =
-            validate(&kind, &config, &routes).map_err(NodeError::Config)?;
-        let route = &routes[operation];
+        if !matches!(mode, "download" | "upload" | "batch" | "ordinary") {
+            return operations::protected(mode, &config, &ctx);
+        }
+        let key = config
+            .get("operation")
+            .and_then(Value::as_str)
+            .unwrap_or("issues");
+        let route: Value = serde_json::from_str(
+            registry::route(key)
+                .ok_or_else(|| NodeError::Config("Select a supported operation".into()))?,
+        )
+        .expect("generated route");
+        let (base, operation, raw) = validate(&kind, &config, &route).map_err(NodeError::Config)?;
+        let route = &route;
         let mut budget = 16;
         let offset = ctx.batch.as_ref().map_or(0, |batch| batch.offset);
         let mut output = Output::default();
         for port in ctx.inputs.iter().filter(|p| p.port == "main") {
-            let items: Vec<serde::de::IgnoredAny> = serde_json::from_str(&port.items)
-                .map_err(|_| NodeError::Config("Invalid input".into()))?;
+            #[derive(serde::Deserialize, Default)]
+            struct File {
+                id: Option<String>,
+            }
+            #[derive(serde::Deserialize)]
+            struct Input {
+                binary: Option<File>,
+            }
+            let items: Vec<Option<String>> = if mode == "upload" {
+                serde_json::from_str::<Vec<Input>>(&port.items).map(|items| {
+                    items
+                        .into_iter()
+                        .map(|item| item.binary.unwrap_or_default().id)
+                        .collect()
+                })
+            } else {
+                serde_json::from_str::<Vec<serde::de::IgnoredAny>>(&port.items)
+                    .map(|items| vec![None; items.len()])
+            }
+            .map_err(|_| NodeError::Config("Invalid input".into()))?;
             if items.len() > 16 {
                 return Err(NodeError::Config(
                     "Forgejo accepts up to 16 items per invocation".into(),
                 ));
             }
-            for index in 0..items.len() {
+            for (index, binary) in items.iter().enumerate() {
                 let source = Source {
                     port: "main".into(),
                     index: offset + index as u32,
                 };
-                let result = request(base.clone(), route, &config, |field| {
+                let render = |field: &str| {
                     serde_json::from_str(
                         &host::render(field, &source)
                             .map_err(|_| format!("Check the value or expression for {field}"))?,
                     )
                     .map_err(|_| format!("Invalid {field}"))
-                })
-                .and_then(|req| {
-                    calls::send(req, route, raw, &config, &mut budget, host::http_fetch)
-                });
+                };
+                let result = if route["group"] == true {
+                    operations::Request {
+                        route,
+                        config: &config,
+                        render,
+                    }
+                    .run(
+                        base.clone(),
+                        raw,
+                        &source,
+                        binary.as_deref(),
+                        &mut budget,
+                    )
+                } else {
+                    request(base.clone(), route, &config, render).and_then(|req| {
+                        calls::send(req, route, raw, &config, &mut budget, host::http_fetch)
+                    })
+                };
                 match result {
                     Ok(response) => output.append(response, source)?,
                     Err(message) => {
@@ -112,7 +171,7 @@ api::export_v3!(Forgejo with_types_in api);
 fn validate<'a>(
     kind: &str,
     config: &'a Value,
-    routes: &Value,
+    route: &Value,
 ) -> Result<(Url, &'a str, bool), String> {
     let op = config.get("operation").unwrap_or(&Value::Null);
     let op = if kind == KIND && config.get("operation").is_none() {
@@ -120,11 +179,10 @@ fn validate<'a>(
     } else {
         op.as_str().ok_or("Select an operation")?
     };
-    if routes[op]["kind"] != kind
-        || (kind == KIND
-            && config
-                .get("resource")
-                .is_some_and(|r| *r != routes[op]["resource"]))
+    if route["kind"] != kind
+        || config
+            .get("resource")
+            .is_some_and(|r| *r != route["resource"])
     {
         return Err("select a supported operation".into());
     }
@@ -154,8 +212,11 @@ fn validate<'a>(
             "Use a fixed HTTPS Forgejo instance URL without credentials, query or fragment".into(),
         );
     }
-    let full_response = match (op, config.get("useRawData")) {
-        ("file", _) | (_, None) => false,
+    if route["confirm"] == true && config[format!("confirm_{op}")] != op {
+        return Err("Confirm the selected action and verify the target".into());
+    }
+    let full_response = match (route["codec"] == "download", config.get("useRawData")) {
+        (true, _) | (_, None) => false,
         (_, Some(Value::Bool(value))) => *value,
         _ => return Err("useRawData must be a boolean".into()),
     };
@@ -176,8 +237,12 @@ fn response(reply: host::HttpResponse, raw: bool) -> Result<Response, String> {
     } else {
         serde_json::from_slice(&reply.body).map_err(|_| "response is not valid JSON")?
     };
+    Ok(envelope(reply, body, raw))
+}
+
+fn envelope(reply: host::HttpResponse, body: Value, raw: bool) -> Response {
     if !raw {
-        return Ok(Response::Json(body));
+        return Response::Json(body);
     }
     let mut headers = std::collections::BTreeMap::<String, String>::new();
     for (name, value) in reply.headers {
@@ -202,7 +267,7 @@ fn response(reply: host::HttpResponse, raw: bool) -> Result<Response, String> {
     }
     let mut envelope = json!({"status":reply.status,"headers":headers});
     envelope["body"] = body;
-    Ok(Response::Json(envelope))
+    Response::Json(envelope)
 }
 
 #[derive(Default)]
@@ -325,17 +390,14 @@ mod tests {
                 .unwrap()
                 .contains(&json!(op));
             assert_eq!(visible, op != "file");
-            assert!(!validate(KIND, &config, &routes).unwrap().2);
+            assert!(!validate(KIND, &config, route).unwrap().2);
             for value in [true, false] {
                 config["useRawData"] = json!(value);
-                assert_eq!(
-                    validate(KIND, &config, &routes).unwrap().2,
-                    visible && value
-                );
+                assert_eq!(validate(KIND, &config, route).unwrap().2, visible && value);
             }
             for value in [json!("false"), json!(null), json!(1), json!([]), json!({})] {
                 config["useRawData"] = value;
-                assert_eq!(validate(KIND, &config, &routes).is_err(), visible);
+                assert_eq!(validate(KIND, &config, route).is_err(), visible);
             }
         }
     }
@@ -496,9 +558,11 @@ mod tests {
     }
 
     fn build(config: Value) -> Result<host::HttpRequest, String> {
-        let routes: Value = serde_json::from_str(include_str!("routes.json")).unwrap();
-        let (base, op, _) = validate(KIND, &config, &routes)?;
-        request(base, &routes[op], &config, |k| Ok(config[k].clone()))
+        let route: Value =
+            serde_json::from_str(registry::route(config["operation"].as_str().unwrap()).unwrap())
+                .unwrap();
+        let (base, _, _) = validate(KIND, &config, &route)?;
+        request(base, &route, &config, |k| Ok(config[k].clone()))
     }
     fn fixture() -> Value {
         json!({"baseUrl":"https://git.example.org/sub/","owner":"a","repository":"r #","operation":"file","filePath":"dir/file %2F","ref":"feature/a +","query":[{"name":"bad","value":"ignored"}]})

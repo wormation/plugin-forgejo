@@ -3,7 +3,7 @@ use serde_json::{Value, json};
 use std::collections::BTreeSet;
 use url::Url;
 
-fn segment(value: &str) -> Result<&str, String> {
+pub(super) fn segment(value: &str) -> Result<&str, String> {
     if matches!(value, "" | "." | "..")
         || value.contains(['\\', '/'])
         || value.chars().any(char::is_control)
@@ -13,14 +13,14 @@ fn segment(value: &str) -> Result<&str, String> {
     Ok(value)
 }
 
-fn positive(value: &str, key: &str) -> Result<(), String> {
+pub(super) fn positive(value: &str, key: &str) -> Result<(), String> {
     if !value.bytes().all(|c| c.is_ascii_digit()) || !matches!(value.parse::<i64>(), Ok(1..)) {
         return Err(format!("Enter a positive decimal {key}"));
     }
     Ok(())
 }
 
-fn value(input: Value, key: &str) -> Result<String, String> {
+pub(super) fn value(input: Value, key: &str) -> Result<String, String> {
     match input {
         Value::String(s) => Ok(s),
         Value::Number(n) => Ok(n.to_string()),
@@ -29,7 +29,7 @@ fn value(input: Value, key: &str) -> Result<String, String> {
     }
 }
 
-fn query_value(param: &Value, key: &str, v: &str) -> Result<(), String> {
+pub(super) fn query_value(param: &Value, key: &str, v: &str) -> Result<(), String> {
     if param.is_null() || v.chars().any(char::is_control) {
         return Err("Unsupported query parameter. Review Additional options.".into());
     }
@@ -49,7 +49,7 @@ fn query_value(param: &Value, key: &str, v: &str) -> Result<(), String> {
             if key == "limit" && part == "0" && options["minimum"] == 0 {
                 continue;
             }
-            if matches!(key, "page" | "limit" | "labels") {
+            if matches!(key, "page" | "limit" | "per_page" | "labels") {
                 positive(part, key)?
             } else if part.parse::<i64>().is_err() {
                 return Err(format!("Enter an integer for {key}"));

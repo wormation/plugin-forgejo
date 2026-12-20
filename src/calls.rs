@@ -64,6 +64,107 @@ fn advance(req: &mut host::HttpRequest, page: u64) -> Result<(), String> {
     Ok(())
 }
 
+fn decode(route: &Value, reply: host::HttpResponse, raw: bool) -> Result<Response, String> {
+    let status = reply.status;
+    let codec = route["codec"].as_str().ok_or("Unknown response format")?;
+    let id = route["id"].as_str().unwrap_or_default();
+    if codec == "predicate"
+        && (status == 204
+            || status == 404
+                && matches!(
+                    id,
+                    "orgIsMember" | "orgIsPublicMember" | "repoPullRequestIsMerged"
+                ))
+    {
+        return Ok(crate::envelope(
+            reply,
+            if raw {
+                Value::Null
+            } else {
+                Value::Bool(status == 204)
+            },
+            raw,
+        ));
+    }
+    if !route["status"]
+        .as_array()
+        .is_some_and(|codes| codes.iter().any(|v| *v == status))
+    {
+        return Err(http_error(status));
+    }
+    let shape = &route["responses"][status.to_string()];
+    if reply.body.is_empty() && shape == "unspecified" {
+        return response(reply, raw);
+    }
+    let mut media = reply
+        .headers
+        .iter()
+        .filter(|(k, _)| k.eq_ignore_ascii_case("content-type"));
+    let mime = media
+        .next()
+        .map(|(_, v)| {
+            v.split(';')
+                .next()
+                .unwrap_or_default()
+                .trim()
+                .to_ascii_lowercase()
+        })
+        .unwrap_or_default();
+    let expected = match codec {
+        "logs" => matches!(mime.as_str(), "text/plain" | "application/x-ndjson"),
+        "text" | "jsonld" => route["media"]
+            .as_array()
+            .is_some_and(|values| values.iter().any(|v| v == &mime)),
+        _ => mime == "application/json",
+    };
+    if !expected || media.next().is_some() {
+        return Err("Unexpected Forgejo response media type".into());
+    }
+    if matches!(codec, "text" | "logs") {
+        let text = std::str::from_utf8(&reply.body).map_err(|_| "Invalid response encoding")?;
+        let body = if mime == "application/x-ndjson" && !raw {
+            let mut rows = vec![];
+            for line in text.lines() {
+                if rows.len() == MAX_ITEMS {
+                    return Err("Too many log records".into());
+                }
+                rows.push(serde_json::from_str(line).map_err(|_| "Malformed log record")?);
+            }
+            Value::Array(rows)
+        } else {
+            Value::String(text.to_owned())
+        };
+        return Ok(crate::envelope(reply, body, raw));
+    }
+    let Response::Json(mut data) = response(reply, raw)? else {
+        unreachable!()
+    };
+    let body = if raw { &mut data["body"] } else { &mut data };
+    if matches!(id, "repoSearch" | "userSearch" | "teamSearch") && body["ok"] != true {
+        return Err("Forgejo reported a failed search".into());
+    }
+    let key = route["collection"].as_str().unwrap_or_default();
+    if key == "[]" && !body.is_array() {
+        return Err("Expected a list from Forgejo".into());
+    }
+    if key.is_empty()
+        && ((shape == "object"
+            && !(body.is_object() || id == "repoGetContents" && body.is_array()))
+            || shape == "boolean" && !body.is_boolean())
+    {
+        return Err("Unexpected Forgejo response shape".into());
+    }
+    if !key.is_empty() && key != "[]" {
+        if !body[key].is_array() {
+            return Err(format!("Expected a list in {key}"));
+        }
+        if !raw {
+            data = body[key].take();
+        }
+    }
+    Ok(Response::Json(data))
+}
+
 pub(super) fn send(
     mut req: host::HttpRequest,
     route: &Value,
@@ -72,8 +173,9 @@ pub(super) fn send(
     budget: &mut usize,
     mut fetch: impl FnMut(&host::HttpRequest) -> Result<host::HttpResponse, String>,
 ) -> Result<Response, String> {
-    let binary = route["id"] == "repoGetRawFile";
-    let paged = !route["query"]["page"].is_null();
+    let binary = route["codec"] == "download";
+    let paged =
+        req.method == "GET" && !route["query"]["page"].is_null() && route["collection"].is_string();
     let all = if paged && !raw {
         config
             .get("allPages")
@@ -89,6 +191,8 @@ pub(super) fn send(
         .find(|(k, _)| k == "page")
         .and_then(|(_, v)| v.parse::<u64>().ok())
         .unwrap_or(1);
+    let first = page;
+    let mut tree_total = None;
     let mut staged = vec![];
     let mut bytes = 0;
     loop {
@@ -108,71 +212,48 @@ pub(super) fn send(
                 "Write outcome unknown. Check Forgejo before trying again."
             }
         })?;
-        if !route["status"]
-            .as_array()
-            .is_some_and(|codes| codes.iter().any(|v| *v == reply.status))
-        {
-            return Err(http_error(reply.status));
-        }
-        let mut media = reply
-            .headers
-            .iter()
-            .filter(|(name, _)| name.eq_ignore_ascii_case("content-type"));
-        if !matches!(media.next(),Some((_,v)) if v.split(';').next().unwrap_or("").trim().eq_ignore_ascii_case("application/json"))
-            || media.next().is_some()
-        {
-            return Err(if req.method == "GET" {
-                "Expected a JSON response from Forgejo"
-            } else {
-                "Write returned unexpected media. Verify it in Forgejo before retrying."
-            }
-            .into());
-        }
-        let more = if all {
+        let mut more = if all && (200..300).contains(&reply.status) {
             next(&reply.headers, page)?
         } else {
             None
         };
-        let Response::Json(mut data) = response(reply, raw).map_err(|err| {
-            if req.method == "GET" {
+        if all && route["id"] == "GetTree" && reply.status == 200 {
+            #[derive(serde::Deserialize)]
+            struct Tree {
+                total_count: u64,
+            }
+            let total = serde_json::from_slice::<Tree>(&reply.body)
+                .map_err(|_| "Missing tree total")?
+                .total_count;
+            if tree_total.replace(total).is_some_and(|v| v != total) {
+                return Err("Tree size changed while paging".into());
+            }
+        }
+        let Response::Json(data) = decode(route, reply, raw).map_err(|err| {
+            if req.method == "GET" || err.starts_with("Forgejo HTTP ") {
                 err
             } else {
-                "Write returned invalid JSON. Verify it in Forgejo before retrying.".into()
+                "Unexpected write receipt. Verify it in Forgejo before retrying.".into()
             }
         })?
         else {
             unreachable!()
         };
-        let body = if raw { &mut data["body"] } else { &mut data };
-        if route["id"] == "repoSearch" && body["ok"] != true {
-            return Err("Forgejo reported a failed repository search".into());
-        }
-        let key = route["collection"].as_str().unwrap_or_default();
-        if key == "[]" && !body.is_array() {
-            return Err("Expected a list from Forgejo".into());
-        }
-        if key.is_empty() && !body.is_object() {
-            return Err(if req.method == "GET" {
-                "Expected one record from Forgejo"
-            } else {
-                "Missing write receipt. Verify the write in Forgejo before retrying."
-            }
-            .into());
-        }
-        if !key.is_empty() && key != "[]" {
-            if !body[key].is_array() {
-                return Err(format!("Expected a list in {key}"));
-            }
-            if !raw {
-                data = body[key].take();
-            }
-        }
         if !all {
             return Ok(Response::Json(data));
         }
         let Value::Array(mut rows) = data else {
             return Err("Expected a list for paging".into());
         };
+        if first == 1
+            && let Some(total) = tree_total
+        {
+            let count = (staged.len() + rows.len()) as u64;
+            if count > total || more.is_some_and(|v| v != (count < total)) {
+                return Err("Inconsistent tree continuation".into());
+            }
+            more = Some(count < total);
+        }
         if rows.is_empty() && more == Some(true) {
             return Err("Empty page with a continuation".into());
         }
@@ -264,6 +345,80 @@ mod tests {
         }
         let row = simulate("repository", true, |_| Ok(reply(200, "{}"))).unwrap();
         assert!(!row.to_string().contains("canary"));
+    }
+
+    #[test]
+    fn only_explicit_negative_predicates_treat_a_missing_record_as_false() {
+        for (name, negative) in [
+            ("orgIsMember", true),
+            ("repoPullRequestIsMerged", true),
+            ("repoCheckFlag", false),
+            ("userCheckFollowing", false),
+            ("issues", false),
+        ] {
+            let route: Value = serde_json::from_str(crate::registry::route(name).unwrap()).unwrap();
+            let result = decode(&route, reply(404, "private message"), false);
+            if negative {
+                assert!(matches!(result, Ok(Response::Json(Value::Bool(false)))));
+            } else {
+                assert!(result.err().unwrap().contains("404"));
+            }
+        }
+    }
+
+    #[test]
+    fn log_media_and_partial_status_are_checked_before_projection() {
+        let route: Value =
+            serde_json::from_str(crate::registry::route("repoGetActionJobLogs").unwrap()).unwrap();
+        let log = |text: &str, status, raw| {
+            let mut r = reply(status, text);
+            r.headers[0].1 = "application/x-ndjson; charset=UTF-8".into();
+            decode(&route, r, raw)
+        };
+        let text = "{\"n\":1}\n{\"n\":1}\n";
+        assert!(
+            matches!(log(text,206,false),Ok(Response::Json(rows)) if rows==json!([{"n":1},{"n":1}]))
+        );
+        assert!(
+            matches!(log(text,206,true),Ok(Response::Json(row)) if row["body"]==text && row["status"]==206)
+        );
+        assert!(log("{", 200, false).is_err());
+        assert!(log("{", 403, false).err().unwrap().contains("403"));
+        assert!(decode(&route, reply(200, "{}"), false).is_err());
+    }
+
+    #[test]
+    fn tree_total_ends_paging_even_when_forgejo_keeps_truncated_true() {
+        let route: Value =
+            serde_json::from_str(crate::registry::route("GetTree").unwrap()).unwrap();
+        let req = host::HttpRequest {
+            url: "https://git.example/forge/api/v1/repos/a/b/git/trees/main?per_page=1".into(),
+            method: "GET".into(),
+            body: None,
+            headers: vec![],
+            timeout_ms: 30000,
+            max_response_bytes: crate::JSON_LIMIT,
+        };
+        let mut count = 0;
+        let data = send(
+            req,
+            &route,
+            false,
+            &json!({"allPages":true}),
+            &mut 16,
+            |req| {
+                count += 1;
+                if count == 2 {
+                    assert!(req.url.ends_with("per_page=1&page=2"));
+                }
+                Ok(reply(
+                    200,
+                    &json!({"tree":[count],"truncated":true,"total_count":2}).to_string(),
+                ))
+            },
+        );
+        assert!(matches!(data,Ok(Response::Json(rows)) if rows==json!([1,2])));
+        assert_eq!(count, 2);
     }
 
     #[test]

@@ -18,6 +18,11 @@ jobs:
       - run: python3 -B test_contract.py
         env:
           REQUIRE_FULL_CATALOG: '1'
-  release:
+  installed:
     needs: coverage
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+  release:
+    needs: installed
     uses: wormation/plugin-release-action/.github/workflows/release.yml@975e4e83b7c283781d940ff908f9dbd8ee1fbd81

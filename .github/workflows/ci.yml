@@ -1,5 +1,6 @@
 name: Check Wormation plugin
 on:
+  workflow_call:
   push:
     branches: [main]
   pull_request:
@@ -20,6 +21,37 @@ jobs:
       - run: cargo test --locked
       - id: build
         uses: wormation/plugin-release-action@ba956b8bf042c1f4003c60ac531af307f2b3f15a
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: wormation/wormation
+          ref: 9a8eb14f5bdde0430fe2beb8cb8c0158f0d57754
+          path: core
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '24'
+      - name: Build isolated transport and install the pinned API client
+        working-directory: core
+        env:
+          CARGO_INCREMENTAL: '0'
+          CARGO_PROFILE_DEV_DEBUG: '0'
+          CARGO_BUILD_JOBS: '2'
+        run: |
+          npm install --global pnpm@12.23.0
+          pnpm install --frozen-lockfile
+          cargo build --locked -p wormation-server
+          python3 -B crates/plugin-host/fixtures/mock_worker.py
+      - name: Exercise every mapped operation with a disposable tenant
+        env:
+          BUNDLE: ${{ steps.build.outputs.bundle-path }}
+        run: python3 -Bu parity.py --wormation core --bundle "$BUNDLE" --export-smoke target/ci-smoke.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: forgejo-installed-evidence
+          path: |
+            target/expanded-results.json
+            target/ci-smoke.json
+          if-no-files-found: error
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: forgejo-candidate

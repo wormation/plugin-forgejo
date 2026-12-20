@@ -54,3 +54,18 @@ With federation enabled, the instance actor returned `application/ld+json`.
 The user outbox rejected Basic authentication with 400 and required a
 request signature. A compatible signing mechanism and successful outbox
 and inbox fixtures are still required. This denial earns no coverage.
+
+The extended probe confirms that PATCH of a confidential OAuth application
+also returned `client_secret` in JSON. User and organization secret PUTs
+returned empty 201 and 204 replies on creation and update. User, organization,
+repository and administrator runner registrations all returned `id`, `uuid`
+and `token`; lists did not expose a usable token. All four corresponding
+registration-token reads returned JSON `token`. The legacy administrator
+route still needs separate evidence.
+
+Administrator issuance returned `sha1` in the body. Both administrator and
+account token lists exposed the last eight characters in `token_last_eight`.
+Keep those lists unavailable until the worker can return only approved
+public fields. Deleting the issued token via its numeric ID with the
+owner's Basic credentials returned 204. The disposable account has no
+second factor. The probe never prints credentials or response bodies.

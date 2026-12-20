@@ -581,6 +581,7 @@ if __name__ == "__main__":
         "--bundle", type=Path, default=Path("target/forgejo.wormation-plugin")
     )
     parser.add_argument("--export-smoke", type=Path)
+    parser.add_argument("--expanded-only", action="store_true")
     parser.add_argument("--migration", action="store_true")
     parser.add_argument("--previous-bundle", type=Path)
     parser.add_argument("--marketplace", action="store_true")
@@ -598,7 +599,10 @@ if __name__ == "__main__":
                 "Use a published package for migration or Marketplace verification"
             )
         import guided_cases
+        import installed_cases
 
-        guided_cases.check(integration, args, save_and_reopen, run_draft)
+        if not args.expanded_only:
+            guided_cases.check(integration, args, save_and_reopen, run_draft)
+        installed_cases.check(integration, args, run_draft)
     else:
         check(integration, args)
