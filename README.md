@@ -1,9 +1,9 @@
 # Forgejo for Wormation
 
-`forgejo` 0.1.0 provides **Integrations → Forgejo** (`forgejo.repository`).
-Use a server and workers **newer than v0.32.0** with protocol 0.3,
+`forgejo` 0.2.0 provides **Integrations → Forgejo** (`forgejo.repository`).
+Use a server and workers **v0.33.0 or later** with protocol 0.3,
 `forgejo-api`, `required-http-credential`, `binary-download` and
-`download-envelope` support. The development reference is core `8f82701`.
+`download-envelope` support.
 
 ## Connect an instance
 
@@ -33,8 +33,21 @@ Use a server and workers **newer than v0.32.0** with protocol 0.3,
 | `repository` | Get repository details |
 | `file` | Relative `filePath`, e.g. `src/logo.png`, and optional `ref` |
 
-JSON calls preserve ordered `query` pairs and return `status`, `headers`
-and `body`. File reads ignore `query`; pass an unescaped branch name such
+JSON calls preserve ordered `query` pairs, including repeated keys.
+By default, the next node receives the API data directly. For example, a list
+of two issues produces two items. Map `{{ $json.number }}` to each issue's
+number and `{{ $json.body }}` to its description. An empty list produces no
+items, so downstream actions skip it. Objects keep all their fields, including
+`body`, `status`, `headers` and nested arrays. Only the outer array splits;
+duplicates and input order are preserved. Non-object entries and scalar
+responses use `value`. A top-level JSON `null` or empty response yields `{}`.
+
+Select **Raw data (full response)** (`useRawData: true`) for one item per
+successful request with `status`, `headers` and the complete `body`, including
+`[]`. This is a fixed boolean; omit it or use `false` for direct items.
+The switch leaves outgoing issue payloads and HTTP error handling unchanged.
+
+File reads hide and ignore the switch and `query`. Pass an unescaped branch name such
 as `feature/a` or leave `ref` empty for the default branch. Paths allow
 64 segments and 4096 bytes; empty segments, traversal, backslashes and
 control characters fail. The worker stores bytes and returns `status`,
@@ -42,34 +55,55 @@ control characters fail. The worker stores bytes and returns `status`,
 **JSON and Base64 File → Encode Base64** to read the bytes downstream.
 
 Expressions render per item. The non-batched host allows 16 requests,
-2 MiB per JSON response and 64 MiB total downloads per invocation. Larger
-input sets fail before dispatch. Keep native flows needing higher limits or
-unsupported URLs. Review replacement in a draft, verify the pin and grants,
-then publish separately. Restore and republish the native revision to roll
-back. Keep pinned versions available for pending runs. Check Forgejo before
-retrying an uncertain issue creation; retrying can duplicate writes.
+2 MiB per JSON response and 64 MiB total downloads per invocation. More
+than 16 inputs fail before dispatch. The combined output is limited to
+100,000 items and 16 MiB of serialized JSON. Exceeding either limit fails
+the execution. Lower host limits still apply. Check Forgejo before retrying
+an uncertain issue creation; retrying can duplicate writes.
+
+## Upgrade from 0.1.0 (breaking)
+
+1. Keep the old version, credentials and grants enabled for published flows
+   and pending runs. Install, approve and enable 0.2.0 separately. The native
+   replacement catalog still targets its approved 0.1.0 package.
+2. Upgrade a draft and review its exact package pin. For detail and create
+   operations, change `{{ $json.body.id }}` to `{{ $json.id }}`. For lists,
+   replace `{{ $json.body[0].number }}` with `{{ $json.number }}` **only if**
+   each entry should trigger the next action. To keep the old expressions,
+   counts and HTTP metadata, enable **Raw data (full response)**.
+3. Save, reopen and test the draft with empty and multi-item responses.
+   Review downstream writes before publishing. To roll back, restore and
+   republish the previous revision. Avoid replaying completed writes.
 
 ## Build and verify
 
-Use Rust with `wasm32-unknown-unknown`, SDK 0.2.0 (locked), `wasm-tools`
+Use Rust with `wasm32-unknown-unknown`, SDK 0.3.0 (locked), `wasm-tools`
 and a compatible packer. Installed parity needs Docker, Python 3 and the
 core checkout's debug server, Admin UI `buf` and isolated loopback worker
 from `crates/plugin-host/fixtures/mock_worker.py`.
 
 ```sh
+cargo fmt --check
 cargo test --locked
 cargo clippy --locked --all-targets -- -D warnings
 sh build.sh
-core=../../wormation-forge-233
+wasm-tools component wit plugin.wasm
+core=../../wormation
 "$core/target/debug/wormation-server" plugin pack --manifest manifest.toml \
   --component plugin.wasm --output target/forgejo.wormation-plugin
-python3 parity.py --wormation "$core"
+python3 -B parity.py --wormation "$core"
 ```
 
-CI uploads `forgejo-candidate`. Use `--bundle PATH --export-smoke smoke.json`
-to verify its installed pin and export the import fixture. Add `--migration`
-on a host with the official replacement pin to exercise editor and MCP
-review, publication, restore and version isolation. Service calls use the
-loopback fixture. `--marketplace` additionally requires a published package
-and fetches it for provenance verification. Version tags use the shared
+Use a fresh pack output path. The export must be `wormation:node/node@0.3.0`.
+CI uploads `forgejo-candidate`. Use `--bundle PATH` to select a bundle.
+When the component digest changes, run with `--export-smoke smoke.json`
+to refresh the import fixture after verification, then rerun without this
+flag to check the saved fixture. Add `--previous-bundle PATH` with the
+published 0.1.0 package to verify draft upgrade and rollback.
+
+For the separate native replacement test, pass `--migration --bundle PATH`
+with the **official 0.1.0 package**. This checks editor and MCP review,
+publication, restore and version isolation. Service calls use the loopback
+fixture. `--marketplace` additionally requires a published package and
+fetches it for provenance verification. Version tags use the shared
 [release workflow](https://github.com/wormation/plugin-release-action).

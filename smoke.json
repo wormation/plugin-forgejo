@@ -35,7 +35,7 @@
           },
           {
             "id": "read",
-            "type": "tenantpkg.forgejo.forgejo.repository@0.1.0:b7380174f35374221638c2ae81cbfabebc33dd2b51317debd55cca34ff5bd30e",
+            "type": "tenantpkg.forgejo.forgejo.repository@0.2.0:358f650d8b9a4e078ac45f82224744e10f86bce209c8f8dc24a165cf22ae0fb4",
             "position": {
               "x": 270,
               "y": 0
