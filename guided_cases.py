@@ -288,7 +288,9 @@ def check(api, args, save, run):
         return 200, {"ok": True, "data": []}
 
     with api.tenant(respond) as call:
-        plugin = api.install(call, args.bundle)
+        plugin = api.install(
+            call, args.bundle, "wormation/plugin-forgejo" if args.marketplace else None
+        )
         assert set(kinds.values()) == set(plugin["kinds"])
         print("Installed bundle", hashlib.sha256(args.bundle.read_bytes()).hexdigest())
         grants = [

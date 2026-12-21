@@ -594,10 +594,8 @@ if __name__ == "__main__":
 
     version = json.loads(args.bundle.read_bytes())["manifest"]["version"]
     if version == "1.0.0":
-        if args.migration or args.marketplace:
-            parser.error(
-                "Use a published package for migration or Marketplace verification"
-            )
+        if args.migration:
+            parser.error("Native replacement migration is unavailable for 1.0.0")
         import guided_cases
         import installed_cases
 

@@ -1,4 +1,4 @@
-"""Verify the standalone prototype with the packaged SDK candidate before publication."""
+"""Verify the standalone plugin with a packaged SDK distribution."""
 
 import argparse
 import hashlib
@@ -28,10 +28,10 @@ with tempfile.TemporaryDirectory(dir=target) as work:
         shutil.copyfile(file, root / file)
     shutil.copytree("src", root / "src")
     cargo = Path("Cargo.toml").read_text()
-    assert cargo.count('version = "=0.3.0"') == 1
+    assert cargo.count('version = "=0.4.0"') == 1
     (root / "Cargo.toml").write_text(
         cargo.replace(
-            'version = "=0.3.0"',
+            'version = "=0.4.0"',
             'version = "=0.4.0", path = "wormation-plugin-sdk-0.4.0"',
         )
     )

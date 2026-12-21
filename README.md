@@ -1,14 +1,13 @@
 # Forgejo for Wormation
 
-## Guided catalog · 1.0.0 development
+## Guided catalog · 1.0.0
 
-This candidate maps all [512 inventoried operations](PROVENANCE.md)
+Forgejo 1.0.0 maps all [512 inventoried operations](PROVENANCE.md)
 across 64 node types, including dedicated credential consumers. The
 [operation index](OPERATIONS.md) lists each selector, filter and result.
-For local verification use the packer, server, worker and editor at
-Wormation `85d8f4c0ce24de08271675166faac6fd070b45cb` or a compatible
-successor. `smoke.json` contains five inactive drafts pinned to the local
-component. Use a disposable Forgejo instance for testing.
+Use the packer, server, workers and editor from Wormation 0.53.0 or later.
+`smoke.json` contains five inactive drafts pinned to a specific component.
+Use a disposable Forgejo instance for testing.
 
 Approve the instance hostname and HTTP credentials. For **Forgejo**, approve
 `forgejo-api` and `binary-download`. **Forgejo · Comments** needs `forgejo-api`
@@ -124,9 +123,9 @@ Restore the old revision to roll back; avoid replaying writes.
 
 ### Reproduce locally
 
-The standalone build uses the released SDK 0.3.0 with `guest-v3` and
-`forms`. `check_sdk.py` verifies the same sources against the packaged 0.4.0
-candidate in a temporary directory. Pin the published SDK before release.
+The standalone build uses SDK 0.4.0 with `guest-v3` and `forms`.
+`check_sdk.py` verifies the same sources against the packaged SDK in
+a temporary directory.
 
 ```sh
 python3 -B catalog.py --check
@@ -149,7 +148,9 @@ python3 -B check_sdk.py ../../plugin-sdk/dist "$core/target/debug/wormation-serv
 Use a fresh pack output path. `parity.py` requires the core debug server,
 loopback fixture worker, `buf`, Python 3.11+ with `cryptography` and Docker.
 The direct GPG probe also needs `gpg`. Add `--previous-bundle PATH` to
-verify an upgrade from 0.1.0 or 0.2.0 and a restore. When the digest changes,
+verify an upgrade from 0.1.0 or 0.2.0 and a restore. For a published bundle,
+add `--marketplace` to verify its origin and digest through the Marketplace.
+When the digest changes,
 use `--export-smoke smoke.json` to save the tested examples and run again
 without that flag. `forgejo_probe.py` starts and removes its own pinned local
 Forgejo container. It probes the API directly; the plugin tests use loopback
@@ -164,7 +165,7 @@ Keep the 512-operation execution check, the
 participant review, sensitive-route review and release approval as separate
 requirements before tagging.
 
-## Released plugin · 0.2.0
+## Previous version · 0.2.0
 
 `forgejo` 0.2.0 provides **Integrations → Forgejo** (`forgejo.repository`).
 Use a server and workers **v0.33.0 or later** with protocol 0.3,
