@@ -46,6 +46,9 @@ jobs:
         env:
           BUNDLE: ${{ steps.build.outputs.bundle-path }}
         run: python3 -Bu parity.py --wormation core --bundle "$BUNDLE" --export-smoke target/ci-smoke.json
+      - name: Check release examples against the installed component
+        if: github.ref_type == 'tag'
+        run: cmp smoke.json target/ci-smoke.json
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: forgejo-installed-evidence

@@ -33,7 +33,7 @@
               "x": 270,
               "y": 0
             },
-            "type": "tenantpkg.forgejo.forgejo.repository@1.0.0:8a9990033217a74bcbd4c7d5482e4b1e66ef7548f9d79b5b4f4d371ea099621b",
+            "type": "tenantpkg.forgejo.forgejo.repository@1.0.0:0294ec8f31238c645518defc5e05fe96303c251c6c095d044e1debc9715024e2",
             "name": "List open issues",
             "disabled": false,
             "config": {
@@ -73,7 +73,7 @@
               "x": 810,
               "y": 0
             },
-            "type": "tenantpkg.forgejo.forgejo.comments@1.0.0:8a9990033217a74bcbd4c7d5482e4b1e66ef7548f9d79b5b4f4d371ea099621b",
+            "type": "tenantpkg.forgejo.forgejo.comments@1.0.0:0294ec8f31238c645518defc5e05fe96303c251c6c095d044e1debc9715024e2",
             "name": "Add comment",
             "disabled": true,
             "config": {
@@ -134,7 +134,7 @@
               "x": 270,
               "y": 0
             },
-            "type": "tenantpkg.forgejo.forgejo.repository@1.0.0:8a9990033217a74bcbd4c7d5482e4b1e66ef7548f9d79b5b4f4d371ea099621b",
+            "type": "tenantpkg.forgejo.forgejo.repository@1.0.0:0294ec8f31238c645518defc5e05fe96303c251c6c095d044e1debc9715024e2",
             "name": "List my repositories",
             "disabled": false,
             "config": {
@@ -150,7 +150,7 @@
               "x": 540,
               "y": 0
             },
-            "type": "tenantpkg.forgejo.forgejo.repository@1.0.0:8a9990033217a74bcbd4c7d5482e4b1e66ef7548f9d79b5b4f4d371ea099621b",
+            "type": "tenantpkg.forgejo.forgejo.repository@1.0.0:0294ec8f31238c645518defc5e05fe96303c251c6c095d044e1debc9715024e2",
             "name": "List pull requests",
             "disabled": false,
             "config": {
@@ -207,7 +207,7 @@
               "x": 270,
               "y": 0
             },
-            "type": "tenantpkg.forgejo.forgejo.repository@1.0.0:8a9990033217a74bcbd4c7d5482e4b1e66ef7548f9d79b5b4f4d371ea099621b",
+            "type": "tenantpkg.forgejo.forgejo.repository@1.0.0:0294ec8f31238c645518defc5e05fe96303c251c6c095d044e1debc9715024e2",
             "name": "List failed runs",
             "disabled": false,
             "config": {
@@ -226,7 +226,7 @@
               "x": 540,
               "y": 0
             },
-            "type": "tenantpkg.forgejo.forgejo.repository@1.0.0:8a9990033217a74bcbd4c7d5482e4b1e66ef7548f9d79b5b4f4d371ea099621b",
+            "type": "tenantpkg.forgejo.forgejo.repository@1.0.0:0294ec8f31238c645518defc5e05fe96303c251c6c095d044e1debc9715024e2",
             "name": "Create issue",
             "disabled": true,
             "config": {
@@ -285,7 +285,7 @@
               "x": 270,
               "y": 0
             },
-            "type": "tenantpkg.forgejo.forgejo.repository@1.0.0:8a9990033217a74bcbd4c7d5482e4b1e66ef7548f9d79b5b4f4d371ea099621b",
+            "type": "tenantpkg.forgejo.forgejo.repository@1.0.0:0294ec8f31238c645518defc5e05fe96303c251c6c095d044e1debc9715024e2",
             "name": "Get latest release",
             "disabled": false,
             "config": {
@@ -303,7 +303,7 @@
               "x": 540,
               "y": 0
             },
-            "type": "tenantpkg.forgejo.forgejo.repository@1.0.0:8a9990033217a74bcbd4c7d5482e4b1e66ef7548f9d79b5b4f4d371ea099621b",
+            "type": "tenantpkg.forgejo.forgejo.repository@1.0.0:0294ec8f31238c645518defc5e05fe96303c251c6c095d044e1debc9715024e2",
             "name": "List attachments",
             "disabled": false,
             "config": {
@@ -360,7 +360,7 @@
               "x": 270,
               "y": 0
             },
-            "type": "tenantpkg.forgejo.forgejo.repository@1.0.0:8a9990033217a74bcbd4c7d5482e4b1e66ef7548f9d79b5b4f4d371ea099621b",
+            "type": "tenantpkg.forgejo.forgejo.repository@1.0.0:0294ec8f31238c645518defc5e05fe96303c251c6c095d044e1debc9715024e2",
             "name": "Download repository file",
             "disabled": false,
             "config": {
