@@ -171,8 +171,8 @@ def inventory(spec):
         | WRAPPERS.keys()
         | LEGACY.keys()
         | policy.LABELS.keys()
-        | policy.OUTBOX_GET
-        | policy.PROTECTED.keys()
+        | policy.BASIC
+        | policy.PROTECTED
         | policy.DOWNLOADS
         | policy.UPLOADS
         | policy.PREDICATES

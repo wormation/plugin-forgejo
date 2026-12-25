@@ -5,7 +5,7 @@ import re
 from collections import defaultdict
 
 from catalog import resolve
-from policy import DOWNLOADS, PROTECTED, SCOPED, UPLOADS
+from policy import DOWNLOADS, UPLOADS
 
 
 def words(name):
@@ -94,7 +94,6 @@ def route(spec, row):
         key: row[key]
         for key in ["id", "kind", "resource", "method", "path", "collection", "codec"]
     }
-    r["method"] = row.get("methodOverride", row["method"])
     r["status"] = [int(s) for s in row["success"]]
     r["responses"] = {s: reply["type"] for s, reply in row["success"].items()}
     r["query"] = {}
@@ -119,14 +118,6 @@ def route(spec, row):
 
 def form(actions, routes):
     first = actions[0]
-    if first["id"] in PROTECTED:
-        return {
-            "fields": [],
-            "protectedHttp": [a["id"] for a in actions]
-            if first["id"] in SCOPED
-            else first["id"],
-            "requiredHttpCredential": True,
-        }
     ids = [a["choice"] for a in actions]
     resources = {a["resource"]: a["resourceLabel"] for a in actions}
     fields = []
@@ -160,20 +151,7 @@ def form(actions, routes):
         if "/pulls" in a["path"]:
             option["aliases"] = ["PR"]
         selector["options"].append(option)
-    fields.extend(
-        [
-            selector,
-            {
-                "name": "baseUrl",
-                "type": "string",
-                "label": "Forgejo instance URL",
-                "required": True,
-                "runtimeExpression": False,
-                "placeholder": "https://git.example.org/forge",
-                "description": "Match the saved connection, including its subpath. Omit /api/v1.",
-            },
-        ]
-    )
+    fields.append(selector)
     repos = [a["choice"] for a in actions if "{repo}" in a["path"]]
     if repos:
         fields.append(
@@ -204,8 +182,6 @@ def form(actions, routes):
                 key, label, {"type": "string"}, required=True, description=hint
             )
             entry["showIf"] = {"operation": repos, "address": [mode]}
-            if key == "repo":
-                entry["lookup"] = "repositories"
             fields.append(entry)
 
     pending = defaultdict(list)
@@ -257,8 +233,6 @@ def form(actions, routes):
                 "workflowfilename": "Workflow file name",
             }.get(key, words(key))
             entry = control(name, label, shape, required=True, description=hint)
-            if key == "branch" and op in repos:
-                entry.update(lookup="branches", lookupParent="repo")
             add(entry, op)
     flush()
     if first["id"] in UPLOADS:
@@ -460,11 +434,7 @@ def form(actions, routes):
                     + (" Prefer " + a["replacement"] + "." if a["deprecated"] else ""),
                 }
             )
-    schema = {
-        "fields": fields,
-        "requiredHttpCredential": True,
-        "forgeCredential": "forgejoApi",
-    }
+    schema = {"fields": fields}
     if first["id"] in DOWNLOADS:
         schema["downloadEnvelope"] = True
     else:

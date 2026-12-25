@@ -15,14 +15,21 @@ REPO = {"address": "combined", "repo": "team/tools"}
 def pins(bundle):
     data = json.loads(bundle.read_bytes())
     manifest = data["manifest"]
-    assert manifest["id"] == "forgejo" and manifest["version"] == "1.0.0"
+    assert manifest["id"] == "forgejo" and manifest["version"] == "2.0.0"
     digest = hashlib.sha256(
         base64.b64decode(data["component"], validate=True)
     ).hexdigest()
-    return {k: f"tenantpkg.forgejo.{k}@1.0.0:{digest}" for k in manifest["kinds"]}
+    return {k: f"tenantpkg.forgejo.{k}@2.0.0:{digest}" for k in manifest["kinds"]}
 
 
-def examples(bundle):
+def connection_type(plugin):
+    (request,) = plugin["credentialRequests"]
+    assert request["label"] == "Forgejo connection"
+    assert request["id"].startswith("plugin:")
+    return request["id"]
+
+
+def examples(bundle, connection):
     kinds = pins(bundle)
 
     def step(name, resource, operation, *, write=False, **config):
@@ -33,7 +40,6 @@ def examples(bundle):
             "disabled": write,
             "config": {
                 "credential": ACCOUNT,
-                "baseUrl": BASE,
                 **({} if comment else {"resource": resource}),
                 "operation": operation,
                 **config,
@@ -58,7 +64,7 @@ def examples(bundle):
             "key": str(uuid.uuid5(uuid.NAMESPACE_URL, f"wormation:forgejo:{name}")),
             "name": "Forgejo · " + name,
             "settings": {"tags": ["node-smoke-test"]},
-            "credentials": [{"type": "forgejoApi", "name": "Forgejo smoke account"}],
+            "credentials": [{"type": connection, "name": "Forgejo smoke account"}],
             "definition": {"nodes": nodes, "edges": edges},
         }
 
@@ -162,7 +168,9 @@ def examples(bundle):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("bundle", type=Path)
+    parser.add_argument("connection", help="Installed Forgejo connection type ID")
     args = parser.parse_args()
     Path("smoke.json").write_text(
-        json.dumps(examples(args.bundle), ensure_ascii=False, indent=2) + "\n"
+        json.dumps(examples(args.bundle, args.connection), ensure_ascii=False, indent=2)
+        + "\n"
     )

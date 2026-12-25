@@ -4,7 +4,6 @@ import argparse
 import json
 
 import controls
-import policy
 from catalog import GUIDED, ROOT, inventory, load
 
 RESOURCES = {
@@ -61,20 +60,7 @@ def form(actions, comments):
     }
     if not comments:
         operation.update(default="issues", dependsOn="resource")
-    fields.extend(
-        [
-            operation,
-            {
-                "name": "baseUrl",
-                "type": "string",
-                "label": "Forgejo instance URL",
-                "runtimeExpression": False,
-                "required": True,
-                "placeholder": "https://git.example.org/forge",
-                "description": "Use the connection root, without /api/v1.",
-            },
-        ]
-    )
+    fields.append(operation)
     repos = [r["choice"] for r in actions if "{owner}" in r["path"]]
     fields.extend(
         [
@@ -90,7 +76,6 @@ def form(actions, comments):
                 "Owner/Repository",
                 required=True,
                 placeholder="team/tools",
-                lookup="repositories",
                 showIf={"operation": repos, "address": ["combined"]},
             ),
             text(
@@ -150,9 +135,7 @@ def form(actions, comments):
                 text(
                     "ref",
                     "Branch, tag or commit",
-                    lookup="branches",
-                    lookupParent="repo",
-                    description="Lookup uses Owner/Repository. Leave blank for the default file branch or all workflow refs.",
+                    description="Leave blank for the default file branch or all workflow refs.",
                     showIf={"operation": ["file", "ListActionRuns"]},
                 ),
                 select(
@@ -210,16 +193,12 @@ def form(actions, comments):
                 text(
                     "labels",
                     "Label names",
-                    lookup="labels",
-                    lookupParent="repo",
                     placeholder="bug,urgent",
                     showIf={"operation": ["issues"]},
                 ),
                 text(
                     "labelId",
                     "Label ID",
-                    lookup="labelIds",
-                    lookupParent="repo",
                     showIf={"operation": ["pullRequests"]},
                 ),
                 select(
@@ -285,11 +264,7 @@ def form(actions, comments):
             },
         }
     )
-    schema = {
-        "fields": fields,
-        "requiredHttpCredential": True,
-        "forgeCredential": "forgejoApi",
-    }
+    schema = {"fields": fields}
     if not comments:
         schema["downloadEnvelope"] = True
     return schema
@@ -304,7 +279,6 @@ def generated():
     kinds = [
         "forgejo.repository",
         "forgejo.comments",
-        *["forgejo." + name for name in policy.CONSUMERS],
         *sorted({r["kind"] for r in rows.values() if "group" in r}),
     ]
     if len(routes) != sum("kind" in r for r in rows.values()) or len(kinds) > 64:
@@ -316,26 +290,17 @@ def generated():
     ]
     manifest = [
         'id = "forgejo"',
-        'version = "1.0.0"',
+        'version = "2.0.0"',
         f"kinds = {json.dumps(kinds)}",
         "hosts = []",
-        "tenant_hosts = true",
-        "http_credential = true",
+        "hosts_from_credentials = true",
         'icon = "brand:forgejo"',
         'protocol = "0.3.0"',
     ]
     for kind in kinds:
         group = kind.split(".")[1]
         comments = group == "comments"
-        if group in policy.CONSUMERS:
-            label, profile = policy.CONSUMERS[group]
-            schema = {
-                "fields": [],
-                "protectedHttp": profile,
-                "requiredHttpCredential": True,
-            }
-            title = "Forgejo · " + label
-        elif group in ("repository", "comments"):
+        if group in ("repository", "comments"):
             actions = [rows[name] for name in GUIDED if rows[name]["kind"] == kind]
             schema = form(actions, comments)
             title = "Forgejo · Comments" if comments else "Forgejo"
@@ -347,32 +312,9 @@ def generated():
         if len(encoded.encode()) > 32768:
             raise ValueError(f"Oversize form: {kind}")
         yield f"src/{group}.json", encoded + "\n"
-        requirements = [
-            "expressions",
-            "http",
-            "required-http-credential",
-            "forgejo-api",
-        ]
+        requirements = ["expressions", "http"]
         mode = "ordinary"
-        if "protectedHttp" in schema:
-            profile = schema["protectedHttp"]
-            mode = "scoped" if isinstance(profile, list) else profile
-            requirements = [
-                "http",
-                "required-http-credential",
-                "protected-consume"
-                if group in policy.CONSUMERS
-                else policy.PROTECTED[actions[0]["id"]][2],
-            ]
-            if mode == "scoped":
-                requirements.append("protected-forgejo-v2")
-            if group == "enroll":
-                requirements.append("protected-capture")
-            if group == "proof":
-                requirements.append("protected-consume")
-            if group == "actorreads":
-                requirements.append("protected-forgejo-sign")
-        elif "downloadEnvelope" in schema:
+        if "downloadEnvelope" in schema:
             mode = "download"
             requirements.extend(["binary-download", "download-envelope"])
         elif "uploadFormats" in schema:
@@ -388,20 +330,28 @@ def generated():
         registry.append(
             f'    ("{kind}", "{title}", "{mode}", include_str!("{group}.json")),'
         )
-        for field in schema["fields"]:
-            if "lookup" in field:
-                requirements.append(
-                    ":".join(
-                        ["lookup", field["lookup"], field["name"]]
-                        + ([field["lookupParent"]] if "lookupParent" in field else [])
-                    )
-                )
         manifest += [
             "",
             f'[execution."{kind}"]',
             "automatic_retry = false",
             f"requires = {json.dumps(requirements)}",
         ]
+    manifest += [
+        "",
+        "[[credential_types]]",
+        'id = "connection"',
+        'label = "Forgejo connection"',
+        "expose = true",
+        'service_url = { label = "Forgejo base URL", path = true, placeholder = "https://git.example.org/forge", description = "Include any installation subpath. Omit /api/v1." }',
+        'fields = [{ name = "token", label = "Access token", secret = true }]',
+        'auth = { kind = "header", name = "Authorization", value = "token", prefix = "token " }',
+        'test_path = "/api/v1/user"',
+        "",
+        "[[credential_bindings]]",
+        'type = "connection"',
+        f"kinds = {json.dumps(kinds)}",
+        "required = true",
+    ]
     yield "manifest.toml", "\n".join(manifest) + "\n"
     # Keep only the selected request contract in guest memory per invocation.
     registry.extend(
@@ -437,7 +387,7 @@ def generated():
         "",
         "Lists emit one item per entry. Check the count before connecting writes. Use `{{ $json.id }}` for an ID, `{{ $json.number }}` for an issue number, and `{{ $json.binary.id }}` for a download. Raw mode returns one page.",
         "",
-        "Choose a saved connection with the listed permissions. Instance and repository policies can require additional permissions. Each protected action requires its own approved binding.",
+        "Choose a saved Forgejo connection with the listed token permissions. Instance and repository policies can require additional permissions. Unavailable operations have no node or request mapping.",
         "",
     ]
     for op, r in sorted(rows.items()):
@@ -450,13 +400,6 @@ def generated():
                 raise ValueError(f"Deprecated replacement for {op}")
             docs.extend(
                 [f"Deprecated. See [{replacement}](#{replacement.lower()}).", ""]
-            )
-        if "methodOverride" in r:
-            docs.extend(
-                [
-                    "Forgejo 17.0.4 returns 405 for the documented POST. This action uses signed GET.",
-                    "",
-                ]
             )
         if "blocked" in r:
             docs.extend(["Unavailable: " + r["blocked"], ""])
@@ -471,7 +414,6 @@ def generated():
             if r["collection"]
             else {
                 "download": "one binary reference",
-                "protected": "one public receipt",
                 "predicate": "one boolean value",
                 "logs": "text or one item per NDJSON record",
             }.get(r["codec"], "one result")
@@ -480,15 +422,10 @@ def generated():
             result = "one file or one item per directory entry"
         selector = (
             r.get("resourceLabel", r["resource"].capitalize()) + " → "
-            if r["codec"] != "protected"
-            and len(
-                {a["resource"] for a in rows.values() if a.get("kind") == r["kind"]}
-            )
+            if len({a["resource"] for a in rows.values() if a.get("kind") == r["kind"]})
             > 1
             else ""
         )
-        if op in policy.SCOPED and policy.SCOPED[op][2] == "protected-read":
-            result = "approved metadata only, one item per record"
         docs.extend([f"`{r['kind']}` → {selector}{r['label']}. Output: {result}.", ""])
         if args:
             docs.extend(["Filters: " + args + ".", ""])

@@ -1,10 +1,10 @@
 # Forgejo operation index
 
-512 of 512 operations have request mappings. See PROVENANCE.md for verification limits.
+455 of 512 operations have request mappings. See PROVENANCE.md for verification limits.
 
 Lists emit one item per entry. Check the count before connecting writes. Use `{{ $json.id }}` for an ID, `{{ $json.number }}` for an issue number, and `{{ $json.binary.id }}` for a download. Raw mode returns one page.
 
-Choose a saved connection with the listed permissions. Instance and repository policies can require additional permissions. Each protected action requires its own approved binding.
+Choose a saved Forgejo connection with the listed token permissions. Instance and repository policies can require additional permissions. Unavailable operations have no node or request mapping.
 
 ## ActionRun
 
@@ -134,67 +134,63 @@ Filters: `page` (integer), `limit` (integer), `status` (array).
 
 ## activitypubInstanceActorInbox
 
-`POST /activitypub/actor/inbox` · Dedicated Forgejo actor · protected-forgejo-v2 + protected-forgejo-sign
+`POST /activitypub/actor/inbox` · Write access to activitypub
 
-`forgejo.inbox` → activitypubInstanceActorInbox. Output: one public receipt.
+Unavailable: Requires a signed federation request.
 
 ## activitypubInstanceActorOutbox
 
-`POST /activitypub/actor/outbox` · Dedicated Forgejo actor · protected-forgejo-v2 + protected-forgejo-sign + protected-read
+`POST /activitypub/actor/outbox` · Write access to activitypub
 
-Forgejo 17.0.4 returns 405 for the documented POST. This action uses signed GET.
-
-`forgejo.actorreads` → activitypubInstanceActorOutbox. Output: approved metadata only, one item per record.
+Unavailable: Requires a signed federation request.
 
 ## activitypubPerson
 
-`GET /activitypub/user-id/{user-id}` · Dedicated Forgejo actor · protected-forgejo-v2 + protected-forgejo-sign + protected-read
+`GET /activitypub/user-id/{user-id}` · Read access to activitypub
 
-`forgejo.actorreads` → activitypubPerson. Output: approved metadata only, one item per record.
+Unavailable: Requires a signed federation request.
 
 ## activitypubPersonActivity
 
-`GET /activitypub/user-id/{user-id}/activities/{activity-id}/activity` · Dedicated Forgejo actor · protected-forgejo-v2 + protected-forgejo-sign + protected-read
+`GET /activitypub/user-id/{user-id}/activities/{activity-id}/activity` · Read access to activitypub
 
-`forgejo.actorreads` → activitypubPersonActivity. Output: approved metadata only, one item per record.
+Unavailable: Requires a signed federation request.
 
 ## activitypubPersonActivityNote
 
-`GET /activitypub/user-id/{user-id}/activities/{activity-id}` · Dedicated Forgejo actor · protected-forgejo-v2 + protected-forgejo-sign + protected-read
+`GET /activitypub/user-id/{user-id}/activities/{activity-id}` · Read access to activitypub
 
-`forgejo.actorreads` → activitypubPersonActivityNote. Output: approved metadata only, one item per record.
+Unavailable: Requires a signed federation request.
 
 ## activitypubPersonFeed
 
-`GET /activitypub/user-id/{user-id}/outbox` · Dedicated Forgejo actor · protected-forgejo-v2 + protected-forgejo-sign + protected-read
+`GET /activitypub/user-id/{user-id}/outbox` · Read access to activitypub
 
-`forgejo.actorreads` → activitypubPersonFeed. Output: approved metadata only, one item per record.
+Unavailable: Requires a signed federation request.
 
 ## activitypubPersonInbox
 
-`POST /activitypub/user-id/{user-id}/inbox` · Dedicated Forgejo actor · protected-forgejo-v2 + protected-forgejo-sign
+`POST /activitypub/user-id/{user-id}/inbox` · Write access to activitypub
 
-`forgejo.inbox` → activitypubPersonInbox. Output: one public receipt.
+Unavailable: Requires a signed federation request.
 
 ## activitypubRepository
 
-`GET /activitypub/repository-id/{repository-id}` · Dedicated Forgejo actor · protected-forgejo-v2 + protected-forgejo-sign + protected-read
+`GET /activitypub/repository-id/{repository-id}` · Read access to activitypub
 
-`forgejo.actorreads` → activitypubRepository. Output: approved metadata only, one item per record.
+Unavailable: Requires a signed federation request.
 
 ## activitypubRepositoryInbox
 
-`POST /activitypub/repository-id/{repository-id}/inbox` · Dedicated Forgejo actor · protected-forgejo-v2 + protected-forgejo-sign
+`POST /activitypub/repository-id/{repository-id}/inbox` · Write access to activitypub
 
-`forgejo.inbox` → activitypubRepositoryInbox. Output: one public receipt.
+Unavailable: Requires a signed federation request.
 
 ## activitypubRepositoryOutbox
 
-`POST /activitypub/repository-id/{repository-id}/outbox` · Dedicated Forgejo actor · protected-forgejo-v2 + protected-forgejo-sign + protected-read
+`POST /activitypub/repository-id/{repository-id}/outbox` · Write access to activitypub
 
-Forgejo 17.0.4 returns 405 for the documented POST. This action uses signed GET.
-
-`forgejo.actorreads` → activitypubRepositoryOutbox. Output: approved metadata only, one item per record.
+Unavailable: Requires a signed federation request.
 
 ## adminAddRuleToQuotaGroup
 
@@ -216,9 +212,9 @@ Forgejo 17.0.4 returns 405 for the documented POST. This action uses signed GET.
 
 ## adminCreateHook
 
-`POST /admin/hooks` · Instance administrator · dedicated Forgejo API connection · protected-forgejo-v2 + protected-input
+`POST /admin/hooks` · Instance administrator
 
-`forgejo.webhooks` → adminCreateHook. Output: one public receipt.
+Unavailable: Requires a protected binding for sensitive inputs or results.
 
 ## adminCreateOrg
 
@@ -252,15 +248,15 @@ Forgejo 17.0.4 returns 405 for the documented POST. This action uses signed GET.
 
 ## adminCreateUser
 
-`POST /admin/users` · Instance administrator · dedicated Forgejo API connection · protected-forgejo-v2 + protected-input
+`POST /admin/users` · Instance administrator
 
-`forgejo.passwords` → adminCreateUser. Output: one public receipt.
+Unavailable: Requires a protected binding for sensitive inputs or results.
 
 ## adminCreateUserAccessToken
 
-`POST /admin/users/{username}/tokens` · Instance administrator · dedicated Forgejo API connection · protected-forgejo-v2 + protected-capture
+`POST /admin/users/{username}/tokens` · Instance administrator
 
-`forgejo.issuance` → adminCreateUserAccessToken. Output: one public receipt.
+Unavailable: Requires a protected binding for sensitive inputs or results.
 
 ## adminCronList
 
@@ -328,9 +324,9 @@ Filters: `purge` (boolean).
 
 ## adminEditHook
 
-`PATCH /admin/hooks/{id}` · Instance administrator · dedicated Forgejo API connection · protected-forgejo-v2 + protected-input
+`PATCH /admin/hooks/{id}` · Instance administrator
 
-`forgejo.webhooks` → adminEditHook. Output: one public receipt.
+Unavailable: Requires a protected binding for sensitive inputs or results.
 
 ## adminEditQuotaRule
 
@@ -340,9 +336,9 @@ Filters: `purge` (boolean).
 
 ## adminEditUser
 
-`PATCH /admin/users/{username}` · Instance administrator · dedicated Forgejo API connection · protected-forgejo-v2 + protected-input
+`PATCH /admin/users/{username}` · Instance administrator
 
-`forgejo.passwords` → adminEditUser. Output: one public receipt.
+Unavailable: Requires a protected binding for sensitive inputs or results.
 
 ## adminGetActionRunJobs
 
@@ -370,9 +366,9 @@ Filters: `page` (integer), `limit` (integer).
 
 ## adminGetHook
 
-`GET /admin/hooks/{id}` · Instance administrator · dedicated Forgejo API connection · protected-forgejo-v2 + protected-read
+`GET /admin/hooks/{id}` · Instance administrator
 
-`forgejo.hookinfo` → adminGetHook. Output: approved metadata only, one item per record.
+Unavailable: Requires a protected binding for sensitive inputs or results.
 
 ## adminGetQuotaGroup
 
@@ -388,19 +384,19 @@ Filters: `page` (integer), `limit` (integer).
 
 ## adminGetRegistrationToken
 
-`GET /admin/runners/registration-token` · Instance administrator · dedicated Forgejo API connection · protected-forgejo-v2 + protected-capture
+`GET /admin/runners/registration-token` · Instance administrator
 
 Deprecated. See [registerAdminRunner](#registeradminrunner).
 
-`forgejo.registration` → adminGetRegistrationToken (deprecated). Output: one public receipt.
+Unavailable: Requires a protected binding for sensitive inputs or results.
 
 ## adminGetRunnerRegistrationToken
 
-`GET /admin/actions/runners/registration-token` · Instance administrator · dedicated Forgejo API connection · protected-forgejo-v2 + protected-capture
+`GET /admin/actions/runners/registration-token` · Instance administrator
 
 Deprecated. See [registerAdminRunner](#registeradminrunner).
 
-`forgejo.registration` → adminGetRunnerRegistrationToken (deprecated). Output: one public receipt.
+Unavailable: Requires a protected binding for sensitive inputs or results.
 
 ## adminGetUserQuota
 
@@ -410,11 +406,9 @@ Deprecated. See [registerAdminRunner](#registeradminrunner).
 
 ## adminListHooks
 
-`GET /admin/hooks` · Instance administrator · dedicated Forgejo API connection · protected-forgejo-v2 + protected-read
+`GET /admin/hooks` · Instance administrator
 
-`forgejo.hookinfo` → adminListHooks. Output: approved metadata only, one item per record.
-
-Filters: `page` (integer), `limit` (integer).
+Unavailable: Requires a protected binding for sensitive inputs or results.
 
 ## adminListQuotaGroups
 
@@ -430,11 +424,9 @@ Filters: `page` (integer), `limit` (integer).
 
 ## adminListUserAccessTokens
 
-`GET /admin/users/{username}/tokens` · Instance administrator · dedicated Forgejo API connection · protected-forgejo-v2 + protected-read
+`GET /admin/users/{username}/tokens` · Instance administrator
 
-`forgejo.admintokens` → adminListUserAccessTokens. Output: approved metadata only, one item per record.
-
-Filters: `page` (integer), `limit` (integer).
+Unavailable: Requires a protected binding for sensitive inputs or results.
 
 ## adminListUserEmails
 
@@ -624,9 +616,9 @@ Deprecated. See [createOrgRepo](#createorgrepo).
 
 ## getActionsRun
 
-`GET /actions/run` · Automatic Actions job token · dedicated Forgejo job connection (15 minutes) · protected-forgejo-v2 + protected-read
+`GET /actions/run` · Read access to miscellaneous
 
-`forgejo.job` → getActionsRun. Output: approved metadata only, one item per record.
+Unavailable: Requires an Actions job token.
 
 ## getAdminRunner
 
@@ -800,9 +792,9 @@ Filters: `page` (integer), `limit` (integer).
 
 ## getVerificationToken
 
-`GET /user/gpg_key_token` · Read access to user · dedicated Forgejo API connection · protected-forgejo-v2 + protected-capture
+`GET /user/gpg_key_token` · Read access to user
 
-`forgejo.challenge` → getVerificationToken. Output: one public receipt.
+Unavailable: Requires a protected binding for sensitive inputs or results.
 
 ## getVersion
 
@@ -1376,9 +1368,9 @@ Filters: `subject` (string).
 
 ## orgCreateHook
 
-`POST /orgs/{org}/hooks` · Write access to organization · dedicated Forgejo API connection · protected-forgejo-v2 + protected-input
+`POST /orgs/{org}/hooks` · Write access to organization
 
-`forgejo.webhooks` → orgCreateHook. Output: one public receipt.
+Unavailable: Requires a protected binding for sensitive inputs or results.
 
 ## orgCreateLabel
 
@@ -1436,9 +1428,9 @@ Filters: `subject` (string).
 
 ## orgEditHook
 
-`PATCH /orgs/{org}/hooks/{id}` · Write access to organization · dedicated Forgejo API connection · protected-forgejo-v2 + protected-input
+`PATCH /orgs/{org}/hooks/{id}` · Write access to organization
 
-`forgejo.webhooks` → orgEditHook. Output: one public receipt.
+Unavailable: Requires a protected binding for sensitive inputs or results.
 
 ## orgEditLabel
 
@@ -1468,9 +1460,9 @@ Filters: `page` (integer), `limit` (integer).
 
 ## orgGetHook
 
-`GET /orgs/{org}/hooks/{id}` · Read access to organization · dedicated Forgejo API connection · protected-forgejo-v2 + protected-read
+`GET /orgs/{org}/hooks/{id}` · Read access to organization
 
-`forgejo.hookinfo` → orgGetHook. Output: approved metadata only, one item per record.
+Unavailable: Requires a protected binding for sensitive inputs or results.
 
 ## orgGetLabel
 
@@ -1486,11 +1478,11 @@ Filters: `page` (integer), `limit` (integer).
 
 ## orgGetRunnerRegistrationToken
 
-`GET /orgs/{org}/actions/runners/registration-token` · Read access to organization · dedicated Forgejo API connection · protected-forgejo-v2 + protected-capture
+`GET /orgs/{org}/actions/runners/registration-token` · Read access to organization
 
 Deprecated. See [registerOrgRunner](#registerorgrunner).
 
-`forgejo.registration` → orgGetRunnerRegistrationToken (deprecated). Output: one public receipt.
+Unavailable: Requires a protected binding for sensitive inputs or results.
 
 ## orgGetTeam
 
@@ -1550,11 +1542,9 @@ Filters: `page` (integer), `limit` (integer).
 
 ## orgListHooks
 
-`GET /orgs/{org}/hooks` · Read access to organization · dedicated Forgejo API connection · protected-forgejo-v2 + protected-read
+`GET /orgs/{org}/hooks` · Read access to organization
 
-`forgejo.hookinfo` → orgListHooks. Output: approved metadata only, one item per record.
-
-Filters: `page` (integer), `limit` (integer).
+Unavailable: Requires a protected binding for sensitive inputs or results.
 
 ## orgListLabels
 
@@ -1710,27 +1700,27 @@ Filters: `labels` (string).
 
 ## registerAdminRunner
 
-`POST /admin/actions/runners` · Instance administrator · dedicated Forgejo API connection · protected-forgejo-v2 + protected-capture
+`POST /admin/actions/runners` · Instance administrator
 
-`forgejo.registrationdirect` → registerAdminRunner. Output: one public receipt.
+Unavailable: Requires a protected binding for sensitive inputs or results.
 
 ## registerOrgRunner
 
-`POST /orgs/{org}/actions/runners` · Write access to organization · dedicated Forgejo API connection · protected-forgejo-v2 + protected-capture
+`POST /orgs/{org}/actions/runners` · Write access to organization
 
-`forgejo.registrationdirect` → registerOrgRunner. Output: one public receipt.
+Unavailable: Requires a protected binding for sensitive inputs or results.
 
 ## registerRepoRunner
 
 `POST /repos/{owner}/{repo}/actions/runners` · Write access to repository
 
-`forgejo.runner` → Register repository runner. Output: one public receipt.
+Unavailable: Requires a protected binding for sensitive inputs or results.
 
 ## registerUserRunner
 
-`POST /user/actions/runners` · Write access to user · dedicated Forgejo API connection · protected-forgejo-v2 + protected-capture
+`POST /user/actions/runners` · Write access to user
 
-`forgejo.registrationdirect` → registerUserRunner. Output: one public receipt.
+Unavailable: Requires a protected binding for sensitive inputs or results.
 
 ## rejectRepoTransfer
 
@@ -1776,9 +1766,9 @@ Filters: `labels` (string).
 
 ## repoAddPushMirror
 
-`POST /repos/{owner}/{repo}/push_mirrors` · Write access to repository · dedicated Forgejo API connection · protected-forgejo-v2 + protected-input
+`POST /repos/{owner}/{repo}/push_mirrors` · Write access to repository
 
-`forgejo.pushmirror` → repoAddPushMirror. Output: one public receipt.
+Unavailable: Requires a protected binding for sensitive inputs or results.
 
 ## repoAddTeam
 
@@ -1862,9 +1852,9 @@ Filters: `verification` (boolean), `files` (boolean).
 
 ## repoCreateHook
 
-`POST /repos/{owner}/{repo}/hooks` · Write access to repository · dedicated Forgejo API connection · protected-forgejo-v2 + protected-input
+`POST /repos/{owner}/{repo}/hooks` · Write access to repository
 
-`forgejo.webhooks` → repoCreateHook. Output: one public receipt.
+Unavailable: Requires a protected binding for sensitive inputs or results.
 
 ## repoCreateKey
 
@@ -2106,15 +2096,15 @@ Filters: `binary` (boolean).
 
 ## repoEditGitHook
 
-`PATCH /repos/{owner}/{repo}/hooks/git/{id}` · Write access to repository · dedicated Forgejo API connection · protected-forgejo-v2 + protected-input
+`PATCH /repos/{owner}/{repo}/hooks/git/{id}` · Write access to repository
 
-`forgejo.script` → repoEditGitHook. Output: one public receipt.
+Unavailable: Requires a protected binding for sensitive inputs or results.
 
 ## repoEditHook
 
-`PATCH /repos/{owner}/{repo}/hooks/{id}` · Write access to repository · dedicated Forgejo API connection · protected-forgejo-v2 + protected-input
+`PATCH /repos/{owner}/{repo}/hooks/{id}` · Write access to repository
 
-`forgejo.webhooks` → repoEditHook. Output: one public receipt.
+Unavailable: Requires a protected binding for sensitive inputs or results.
 
 ## repoEditPullRequest
 
@@ -2250,15 +2240,15 @@ Filters: `ref` (string).
 
 ## repoGetGitHook
 
-`GET /repos/{owner}/{repo}/hooks/git/{id}` · Read access to repository · dedicated Forgejo API connection · protected-forgejo-v2 + protected-read
+`GET /repos/{owner}/{repo}/hooks/git/{id}` · Read access to repository
 
-`forgejo.gitinfo` → repoGetGitHook. Output: approved metadata only, one item per record.
+Unavailable: Requires a protected binding for sensitive inputs or results.
 
 ## repoGetHook
 
-`GET /repos/{owner}/{repo}/hooks/{id}` · Read access to repository · dedicated Forgejo API connection · protected-forgejo-v2 + protected-read
+`GET /repos/{owner}/{repo}/hooks/{id}` · Read access to repository
 
-`forgejo.hookinfo` → repoGetHook. Output: approved metadata only, one item per record.
+Unavailable: Requires a protected binding for sensitive inputs or results.
 
 ## repoGetIssueConfig
 
@@ -2346,9 +2336,9 @@ Filters: `skip-to` (string), `whitespace` (string), `page` (integer), `limit` (i
 
 ## repoGetPushMirrorByRemoteName
 
-`GET /repos/{owner}/{repo}/push_mirrors/{name}` · Read access to repository · dedicated Forgejo API connection · protected-forgejo-v2 + protected-read
+`GET /repos/{owner}/{repo}/push_mirrors/{name}` · Read access to repository
 
-`forgejo.mirrorinfo` → repoGetPushMirrorByRemoteName. Output: approved metadata only, one item per record.
+Unavailable: Requires a protected binding for sensitive inputs or results.
 
 ## repoGetRawFile
 
@@ -2398,11 +2388,11 @@ Filters: `ref` (string).
 
 ## repoGetRunnerRegistrationToken
 
-`GET /repos/{owner}/{repo}/actions/runners/registration-token` · Read access to repository · dedicated Forgejo API connection · protected-forgejo-v2 + protected-capture
+`GET /repos/{owner}/{repo}/actions/runners/registration-token` · Read access to repository
 
 Deprecated. See [registerRepoRunner](#registerreporunner).
 
-`forgejo.registration` → repoGetRunnerRegistrationToken (deprecated). Output: one public receipt.
+Unavailable: Requires a protected binding for sensitive inputs or results.
 
 ## repoGetSingleCommit
 
@@ -2498,9 +2488,9 @@ Filters: `page` (integer), `limit` (integer).
 
 ## repoListGitHooks
 
-`GET /repos/{owner}/{repo}/hooks/git` · Read access to repository · dedicated Forgejo API connection · protected-forgejo-v2 + protected-read
+`GET /repos/{owner}/{repo}/hooks/git` · Read access to repository
 
-`forgejo.gitinfo` → repoListGitHooks. Output: approved metadata only, one item per record.
+Unavailable: Requires a protected binding for sensitive inputs or results.
 
 ## repoListGitRefs
 
@@ -2510,11 +2500,9 @@ Filters: `page` (integer), `limit` (integer).
 
 ## repoListHooks
 
-`GET /repos/{owner}/{repo}/hooks` · Read access to repository · dedicated Forgejo API connection · protected-forgejo-v2 + protected-read
+`GET /repos/{owner}/{repo}/hooks` · Read access to repository
 
-`forgejo.hookinfo` → repoListHooks. Output: approved metadata only, one item per record.
-
-Filters: `page` (integer), `limit` (integer).
+Unavailable: Requires a protected binding for sensitive inputs or results.
 
 ## repoListKeys
 
@@ -2554,11 +2542,9 @@ Filters: `page` (integer), `limit` (integer).
 
 ## repoListPushMirrors
 
-`GET /repos/{owner}/{repo}/push_mirrors` · Read access to repository · dedicated Forgejo API connection · protected-forgejo-v2 + protected-read
+`GET /repos/{owner}/{repo}/push_mirrors` · Read access to repository
 
-`forgejo.mirrorinfo` → repoListPushMirrors. Output: approved metadata only, one item per record.
-
-Filters: `page` (integer), `limit` (integer).
+Unavailable: Requires a protected binding for sensitive inputs or results.
 
 ## repoListReleaseAttachments
 
@@ -2642,9 +2628,9 @@ Filters: `page` (integer), `limit` (integer).
 
 ## repoMigrate
 
-`POST /repos/migrate` · Write access to repository · dedicated Forgejo API connection · protected-forgejo-v2 + protected-input
+`POST /repos/migrate` · Write access to repository
 
-`forgejo.migration` → repoMigrate. Output: one public receipt.
+Unavailable: Requires a protected binding for sensitive inputs or results.
 
 ## repoMirrorSync
 
@@ -2848,9 +2834,9 @@ Filters: `q` (string), `page` (integer), `limit` (integer).
 
 ## updateOrgSecret
 
-`PUT /orgs/{org}/actions/secrets/{secretname}` · Write access to organization · dedicated Forgejo API connection · protected-forgejo-v2 + protected-input
+`PUT /orgs/{org}/actions/secrets/{secretname}` · Write access to organization
 
-`forgejo.scopedsecrets` → updateOrgSecret. Output: one public receipt.
+Unavailable: Requires a protected binding for sensitive inputs or results.
 
 ## updateOrgVariable
 
@@ -2862,7 +2848,7 @@ Filters: `q` (string), `page` (integer), `limit` (integer).
 
 `PUT /repos/{owner}/{repo}/actions/secrets/{secretname}` · Write access to repository
 
-`forgejo.secret` → Set repository secret. Output: one public receipt.
+Unavailable: Requires a protected binding for sensitive inputs or results.
 
 ## updateRepoVariable
 
@@ -2872,9 +2858,9 @@ Filters: `q` (string), `page` (integer), `limit` (integer).
 
 ## updateUserSecret
 
-`PUT /user/actions/secrets/{secretname}` · Write access to user · dedicated Forgejo API connection · protected-forgejo-v2 + protected-input
+`PUT /user/actions/secrets/{secretname}` · Write access to user
 
-`forgejo.scopedsecrets` → updateUserSecret. Output: one public receipt.
+Unavailable: Requires a protected binding for sensitive inputs or results.
 
 ## updateUserSettings
 
@@ -2916,21 +2902,21 @@ Filters: `subject` (string).
 
 ## userCreateHook
 
-`POST /user/hooks` · Write access to user · dedicated Forgejo API connection · protected-forgejo-v2 + protected-input
+`POST /user/hooks` · Write access to user
 
-`forgejo.webhooks` → userCreateHook. Output: one public receipt.
+Unavailable: Requires a protected binding for sensitive inputs or results.
 
 ## userCreateOAuth2Application
 
-`POST /user/applications/oauth2` · Write access to user · dedicated Forgejo API connection · protected-forgejo-v2 + protected-capture
+`POST /user/applications/oauth2` · Write access to user
 
-`forgejo.oauthclient` → userCreateOAuth2Application. Output: one public receipt.
+Unavailable: Requires a protected binding for sensitive inputs or results.
 
 ## userCreateToken
 
 `POST /users/{username}/tokens` · Write access to user
 
-`forgejo.token` → Create access token. Output: one public receipt.
+Unavailable: Requires Basic authentication.
 
 ## userCurrentActivityPubFollow
 
@@ -3094,9 +3080,9 @@ Filters: `page` (integer), `limit` (integer), `since` (string), `before` (string
 
 ## userDeleteAccessToken
 
-`DELETE /users/{username}/tokens/{token}` · Use an origin-bound HTTP Basic account for the named user. Enter the numeric token ID only. Verify instance two-factor requirements before revoking.
+`DELETE /users/{username}/tokens/{token}` · Write access to user
 
-`forgejo.revocation` → Revoke access token by ID. Output: one result.
+Unavailable: Requires Basic authentication.
 
 ## userDeleteAvatar
 
@@ -3124,9 +3110,9 @@ Filters: `page` (integer), `limit` (integer), `since` (string), `before` (string
 
 ## userEditHook
 
-`PATCH /user/hooks/{id}` · Write access to user · dedicated Forgejo API connection · protected-forgejo-v2 + protected-input
+`PATCH /user/hooks/{id}` · Write access to user
 
-`forgejo.webhooks` → userEditHook. Output: one public receipt.
+Unavailable: Requires a protected binding for sensitive inputs or results.
 
 ## userGet
 
@@ -3148,9 +3134,9 @@ Filters: `page` (integer), `limit` (integer), `since` (string), `before` (string
 
 ## userGetHook
 
-`GET /user/hooks/{id}` · Read access to user · dedicated Forgejo API connection · protected-forgejo-v2 + protected-read
+`GET /user/hooks/{id}` · Read access to user
 
-`forgejo.hookinfo` → userGetHook. Output: approved metadata only, one item per record.
+Unavailable: Requires a protected binding for sensitive inputs or results.
 
 ## userGetOAuth2Application
 
@@ -3174,11 +3160,11 @@ Filters: `page` (integer), `limit` (integer).
 
 ## userGetRunnerRegistrationToken
 
-`GET /user/actions/runners/registration-token` · Read access to user · dedicated Forgejo API connection · protected-forgejo-v2 + protected-capture
+`GET /user/actions/runners/registration-token` · Read access to user
 
 Deprecated. See [registerUserRunner](#registeruserrunner).
 
-`forgejo.registration` → userGetRunnerRegistrationToken (deprecated). Output: one public receipt.
+Unavailable: Requires a protected binding for sensitive inputs or results.
 
 ## userGetStopWatches
 
@@ -3190,11 +3176,9 @@ Filters: `page` (integer), `limit` (integer).
 
 ## userGetTokens
 
-`GET /users/{username}/tokens` · Read access to user · dedicated HTTP Basic connection · protected-forgejo-v2 + protected-read
+`GET /users/{username}/tokens` · Read access to user
 
-`forgejo.tokens` → userGetTokens. Output: approved metadata only, one item per record.
-
-Filters: `page` (integer), `limit` (integer).
+Unavailable: Requires a protected binding for sensitive inputs or results.
 
 ## userListActionsSecrets
 
@@ -3252,11 +3236,9 @@ Filters: `page` (integer), `limit` (integer).
 
 ## userListHooks
 
-`GET /user/hooks` · Read access to user · dedicated Forgejo API connection · protected-forgejo-v2 + protected-read
+`GET /user/hooks` · Read access to user
 
-`forgejo.hookinfo` → userListHooks. Output: approved metadata only, one item per record.
-
-Filters: `page` (integer), `limit` (integer).
+Unavailable: Requires a protected binding for sensitive inputs or results.
 
 ## userListKeys
 
@@ -3360,12 +3342,12 @@ Deprecated. See [repoTrackedTimes](#repotrackedtimes).
 
 ## userUpdateOAuth2Application
 
-`PATCH /user/applications/oauth2/{id}` · Write access to user · dedicated Forgejo API connection · protected-forgejo-v2 + protected-capture
+`PATCH /user/applications/oauth2/{id}` · Write access to user
 
-`forgejo.oauthclient` → userUpdateOAuth2Application. Output: one public receipt.
+Unavailable: Requires a protected binding for sensitive inputs or results.
 
 ## userVerifyGPGKey
 
-`POST /user/gpg_key_verify` · Write access to user · dedicated Forgejo API connection · protected-forgejo-v2 + protected-input + protected-consume · matching sealed challenge
+`POST /user/gpg_key_verify` · Write access to user
 
-`forgejo.proof` → userVerifyGPGKey. Output: one public receipt.
+Unavailable: Requires a protected binding for sensitive inputs or results.

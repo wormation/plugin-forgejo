@@ -1,18 +1,15 @@
 """Verify the expanded catalog through an isolated installed worker and HTTP recorder."""
 
-import base64
 import hashlib
 import json
 from pathlib import Path
 from urllib.parse import parse_qsl, quote, urlsplit
 
-import protected_cases
-from examples import BASE, pins
-from protected_cases import ISSUED, SECRET, TOKEN, UUID
+from examples import BASE, connection_type, pins
 
 FILE = b"abc\x00\xff"
 ROOT = "/forge/api/v1"
-REPO = ROOT + "/repos/team/tools"
+TOKEN = "fixture-forgejo-catalog-sentinel"
 WRAPPERS = {
     "userSearch": "data",
     "teamSearch": "data",
@@ -49,7 +46,7 @@ def resolve(spec, shape):
 
 def fixture(spec, op, source, route, auth):
     method, path, operation = source
-    fields = {"baseUrl": BASE, "credential": auth, "operation": op}
+    fields = {"credential": auth, "operation": op}
     schema = json.loads(
         Path("src/" + route["kind"].split(".")[1] + ".json").read_bytes()
     )
@@ -76,12 +73,12 @@ def fixture(spec, op, source, route, auth):
                     "filepath": "guide/a b.md",
                     "archive": "main.zip",
                     "branch": "feature/a",
-                    "ref": "feature/a",
+                    "ref": "heads/feature/a" if op == "repoListGitRefs" else "main",
                     "basehead": "main...feature/a",
                     "token": "7",
                 }.get(name, str(sample(p)))
                 fields[route["pathFields"][name]] = value
-                values[name] = quote(value, safe="/" if name == "filepath" else "")
+                values[name] = quote(value, safe="/")
         elif p["in"] == "query":
             if name == "name" and route["codec"] == "upload":
                 query.append((name, "guide.txt"))
@@ -176,29 +173,17 @@ def check(api, args, run):
     }
     completed = []
     sent = []
-    extra_headers = {}
-    repeated = False
-    actor = protected_cases.Actor()
 
     def respond(method, url, headers, raw):
         if url == "/source" and method == "GET":
             return 200, FILE
         assert headers["x-fixture-origin"] == "https://git.example.org"
-        assert headers.get("authorization") == expected_auth
-        assert all(headers.get(k) == v for k, v in extra_headers.items())
+        assert headers.get("authorization") == "token " + TOKEN
         parts = urlsplit(url)
         query = sorted(parse_qsl(parts.query, keep_blank_values=True))
         sent.append((method, parts.path, query))
-        assert sent == [request[:3]] * len(sent) and len(sent) <= (
-            2 if repeated else 1
-        ), (op, sent, request[:3])
+        assert sent == [request[:3]], (op, sent, request[:3])
         body, mime = request[3:]
-        if (
-            parts.path.startswith("/forge/api/v1/activitypub/")
-            and op != "activitypubInstanceActor"
-        ):
-            actor.verify(method, parts.path, headers, raw, body)
-            return reply
         if mime == "multipart":
             boundary = (
                 headers["Content-Type"]
@@ -224,202 +209,36 @@ def check(api, args, run):
             assert (json.loads(raw) if mime == "application/json" else raw) == (
                 body if body is not None else b""
             ), op
-        return (200, []) if repeated and len(sent) == 1 else reply
+        return reply
 
     with api.tenant(respond) as call:
         plugin = api.install(
             call, args.bundle, "wormation/plugin-forgejo" if args.marketplace else None
         )
         assert set(kinds.values()) == set(plugin["kinds"])
-
-        def activate():
-            return call(
-                "PluginService/SetPluginActivation",
-                package="forgejo",
-                version="1.0.0",
-                installation=plugin["installation"],
-                enabled=True,
-                allowCredential=True,
-                hosts=["git.example.org", "sender.example.org"],
-                operations=[
-                    dict(o, approved=True)
-                    for o in plugin["operations"]
-                    if not o["operation"].startswith("lookup:")
-                ],
-            )
-
-        protected_cases.mixed_workers(call, activate)
-        protected_cases.mixed_workers(call, activate, "host:forgejo-signing-v1")
-        activate()
-
-        def credential(kind, label="Review ", **fields):
-            return call(
-                "CredentialService/CreateCredential",
-                name=label + kind,
-                type=kind,
-                fields=fields,
-            )["credential"]["id"]
-
-        account = credential("forgejoApi", baseUrl=BASE, token=TOKEN)
-        revocation = credential(
-            "httpBasic",
-            "Revoke ",
-            origin="https://git.example.org",
-            username="fixture",
-            password=TOKEN,
+        connection = connection_type(plugin)
+        call(
+            "PluginService/SetPluginActivation",
+            package="forgejo",
+            version=plugin["version"],
+            installation=plugin["installation"],
+            enabled=True,
+            approvedTypes=[connection],
+            acknowledgeUnsigned=True,
+            operations=[dict(o, approved=True) for o in plugin["operations"]],
         )
-        dedicated = credential("forgejoApi", "Protected ", baseUrl=BASE, token=TOKEN)
-        basic = credential(
-            "httpBasic",
-            origin="https://git.example.org",
-            username="fixture",
-            password=TOKEN,
-        )
-        secret = credential("protectedValue", value=SECRET)
-
-        def binding(kind, action, key, source="", **target):
-            data = call(
-                "PluginService/ApproveProtectedBinding",
-                installation=plugin["installation"],
-                kind=kind,
-                action=action,
-                credential=key,
-                source=source,
-                target=dict(baseUrl=BASE, **target),
-            )
-            return {"credential": key, "binding": data["id"], "confirm": data["id"]}
-
-        def dispatch(
-            kind, fields, method, path, body, status, payload, auth, headers, repeat
-        ):
-            nonlocal request, reply, expected_auth, extra_headers, repeated
-            sent.clear()
-            parts = urlsplit(path)
-            request = (
-                method,
-                parts.path,
-                sorted(parse_qsl(parts.query)),
-                body,
-                "application/x-www-form-urlencoded"
-                if isinstance(body, bytes)
-                else "application/json"
-                if body is not None
-                else None,
-            )
-            reply = (status, payload)
-            if path.endswith("/gpg_key_token"):
-                reply = (status, payload, {"Content-Type": "text/plain; charset=utf-8"})
-            if "/activitypub/" in path:
-                reply = (status, payload, {"Content-Type": "application/ld+json"})
-            expected_auth = auth
-            extra_headers = headers
-            repeated = repeat
-            data = api.run(call, kind, fields, [{}, {}] if repeat else [{}])
-            assert len(sent) == (2 if repeat else 1), (op, data.get("error"))
-            return data
-
-        exercise = protected_cases.check(
-            api,
-            call,
-            plugin,
-            kinds,
-            binding,
-            dedicated,
-            basic,
-            secret,
-            dispatch,
-            credential,
-            sent,
-            actor,
-        )
-        cases = [(op, r) for op, r in routes.items() if r.get("group")]
-        cases.sort(
-            key=lambda pair: (
-                pair[1]["codec"] != "protected",
-                pair[1]["codec"] == "json",
-            )
-        )
-        for op, route in cases:
-            repeated = False
-            extra_headers = {}
-            kind = kinds[route["kind"]]
-            expected_auth = "token " + TOKEN
-            if op == "updateRepoSecret":
-                fields = binding(
-                    kind,
-                    op,
-                    dedicated,
-                    secret,
-                    owner="team",
-                    repo="tools",
-                    name="CI_KEY",
-                )
-                request = (
-                    "PUT",
-                    REPO + "/actions/secrets/CI_KEY",
-                    [],
-                    {"data": SECRET},
-                    "application/json",
-                )
-                reply, expected = (204, b""), [{"status": 204, "target": "CI_KEY"}]
-            elif op == "userCreateToken":
-                expected_auth = (
-                    "Basic " + base64.b64encode(("fixture:" + TOKEN).encode()).decode()
-                )
-                fields = binding(
-                    kind,
-                    op,
-                    basic,
-                    account="fixture",
-                    name="review",
-                    scopes=["read:user"],
-                )
-                request = (
-                    "POST",
-                    ROOT + "/users/fixture/tokens",
-                    [],
-                    {"name": "review", "scopes": ["read:user"]},
-                    "application/json",
-                )
-                reply, expected = (
-                    (201, {"id": 7, "sha1": ISSUED}),
-                    [{"id": 7, "captured": True}],
-                )
-            elif op == "registerRepoRunner":
-                fields = binding(
-                    kind, op, dedicated, owner="team", repo="tools", name="build"
-                )
-                request = (
-                    "POST",
-                    REPO + "/actions/runners",
-                    [],
-                    {"name": "build"},
-                    "application/json",
-                )
-                reply, expected = (
-                    (201, {"id": 7, "token": ISSUED, "uuid": UUID}),
-                    [{"id": 7, "captured": True}],
-                )
-            elif route["codec"] == "protected":
-                exercise(op)
-                completed.append(op)
+        account = call(
+            "CredentialService/CreateCredential",
+            name="Forgejo review",
+            type=connection,
+            fields={"origin": BASE, "token": TOKEN},
+        )["credential"]["id"]
+        for op, route in routes.items():
+            if not route.get("group"):
                 continue
-            else:
-                fields, request = fixture(spec, op, sources[op], route, account)
-                reply, expected = response(spec, op, sources[op])
-                if op == "userDeleteAccessToken":
-                    fields.update(credential=revocation, pathUsername="fixture")
-                    expected_auth = (
-                        "Basic "
-                        + base64.b64encode(("fixture:" + TOKEN).encode()).decode()
-                    )
-                    request = (
-                        "DELETE",
-                        ROOT + "/users/fixture/tokens/7",
-                        [],
-                        None,
-                        None,
-                    )
+            kind = kinds[route["kind"]]
+            fields, request = fixture(spec, op, sources[op], route, account)
+            reply, expected = response(spec, op, sources[op])
             variants = (
                 ["form", "raw", "url"]
                 if op == "repoCreateReleaseAttachment"
@@ -469,9 +288,7 @@ def check(api, args, run):
                     result = run(call, flow, [{}], "upload")
                 else:
                     data = api.run(call, kind, fields, [{}])
-                    assert not any(
-                        v in json.dumps(data) for v in (SECRET, ISSUED, TOKEN, UUID)
-                    ), op
+                    assert TOKEN not in json.dumps(data), op
                     assert data["status"] == "succeeded", (op, data.get("error"))
                     result = json.loads(data["itemsJson"])
                 assert sent == [request[:3]], op

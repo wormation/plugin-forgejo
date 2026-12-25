@@ -95,7 +95,36 @@ class Contract(unittest.TestCase):
 
     def test_reachable_choices(self):
         manifest = tomllib.loads((ROOT / "manifest.toml").read_text())
+        self.assertTrue(manifest["hosts_from_credentials"])
+        self.assertFalse(manifest.get("tenant_hosts", False))
+        self.assertEqual(manifest["hosts"], [])
+        self.assertFalse(manifest.get("http_credential", False))
+        (connection,) = manifest["credential_types"]
+        self.assertEqual(connection["id"], "connection")
+        self.assertTrue(connection["expose"])
+        self.assertTrue(connection["service_url"]["path"])
+        self.assertEqual(connection["test_path"], "/api/v1/user")
+        self.assertEqual(
+            connection["auth"],
+            {
+                "kind": "header",
+                "name": "Authorization",
+                "value": "token",
+                "prefix": "token ",
+            },
+        )
+        (token,) = connection["fields"]
+        self.assertEqual(token["name"], "token")
+        self.assertTrue(token["secret"])
+        (binding,) = manifest["credential_bindings"]
+        self.assertTrue(binding["required"])
+        self.assertEqual(binding["type"], "connection")
+        self.assertCountEqual(binding["kinds"], manifest["kinds"])
         self.assertCountEqual(manifest["kinds"], manifest["execution"].keys())
+        self.assertEqual(
+            {p.stem for p in (ROOT / "src").glob("*.json") if p.stem != "routes"},
+            {k.removeprefix("forgejo.") for k in manifest["kinds"]},
+        )
         choices = []
         self.assertLessEqual(len(manifest["kinds"]), 64)
         for kind in manifest["kinds"]:
@@ -106,57 +135,25 @@ class Contract(unittest.TestCase):
             self.assertEqual(len(fields), len(schema["fields"]))
             policy = manifest["execution"][kind]
             self.assertFalse(policy["automatic_retry"])
-            if "protectedHttp" in schema:
-                profile = schema["protectedHttp"]
-                self.assertEqual(fields, {})
-                scoped = isinstance(profile, list)
-                self.assertEqual("protected-forgejo-v2" in policy["requires"], scoped)
-                for action in profile if scoped else [profile]:
-                    if action.startswith(("declare", "enroll")) or action in (
-                        "verifyToken",
-                        "verifyOAuthClient",
-                    ):
-                        self.assertIn("protected-consume", policy["requires"])
-                        self.assertNotIn(action, self.routes)
-                        continue
-                    route = self.routes[action]
-                    self.assertEqual(route["kind"], kind)
-                    override = action in (
-                        "activitypubInstanceActorOutbox",
-                        "activitypubRepositoryOutbox",
-                    )
-                    if override:
-                        self.assertEqual(route["method"], "GET")
-                    if action.startswith("activitypub"):
-                        self.assertIn("protected-forgejo-sign", policy["requires"])
-                    self.assertEqual(
-                        self.source[
-                            "POST" if override else route["method"], route["path"]
-                        ]["operationId"],
-                        action,
-                    )
-                    expected = (
-                        "protected-capture"
-                        if (
-                            "RegistrationToken" in action
-                            or action == "getVerificationToken"
-                            or action.endswith("OAuth2Application")
-                            or action.startswith("register")
-                            or action
-                            in ("userCreateToken", "adminCreateUserAccessToken")
-                        )
-                        else "protected-read"
-                        if route["method"] == "GET"
-                        else "protected-forgejo-sign"
-                        if action.startswith("activitypub")
-                        else "protected-input"
-                    )
-                    self.assertIn(expected, policy["requires"])
-                    if action == "userVerifyGPGKey":
-                        self.assertIn("protected-consume", policy["requires"])
-                    choices.append(action)
-                continue
-            self.assertEqual(schema["forgeCredential"], "forgejoApi")
+            self.assertNotIn("protectedHttp", schema)
+            self.assertFalse(any("lookup" in field for field in fields.values()))
+            self.assertFalse(
+                any(
+                    req.startswith(("lookup:", "protected-"))
+                    for req in policy["requires"]
+                )
+            )
+            self.assertNotIn("baseUrl", fields)
+            self.assertNotIn("credential", fields)
+            self.assertNotIn("forgeCredential", schema)
+            self.assertNotIn("requiredHttpCredential", schema)
+            self.assertFalse(
+                {
+                    "required-http-credential",
+                    "forgejo-api",
+                    "http-alternative",
+                }.intersection(policy["requires"])
+            )
             selector = fields["operation"]
             names = [
                 (tuple(o.get("parents", [])), o["label"]) for o in selector["options"]
@@ -232,26 +229,31 @@ class Contract(unittest.TestCase):
         self.assertCountEqual(choices, self.routes.keys())
         self.assertCountEqual(choices, [r["choice"] for r in self.rows if "kind" in r])
         if os.environ.get("REQUIRE_FULL_CATALOG") == "1":
-            self.assertEqual(
-                len(choices),
-                len(self.source),
-                "Incomplete Forgejo catalog: release blocked",
-            )
-            overrides = {
-                "activitypubInstanceActorOutbox",
-                "activitypubRepositoryOutbox",
-            }
-            self.assertEqual(
-                {row["id"] for row in self.rows if row.get("methodOverride") == "GET"},
-                overrides,
-            )
+            self.assertEqual(len(choices), 455)
             self.assertCountEqual(
-                (
-                    ("POST" if r["id"] in overrides else r["method"], r["path"])
-                    for r in self.routes.values()
-                ),
+                [(r["method"], r["path"]) for r in self.routes.values()]
+                + [(r["method"], r["path"]) for r in self.rows if "blocked" in r],
                 self.source.keys(),
             )
+
+    def test_token_only_catalog(self):
+        blocked = {r["id"] for r in self.rows if "blocked" in r}
+        self.assertEqual(len(blocked), 57)
+        self.assertTrue(
+            {
+                "userCreateToken",
+                "userDeleteAccessToken",
+                "userGetTokens",
+                "getActionsRun",
+                "registerRepoRunner",
+                "userCreateOAuth2Application",
+                "updateRepoSecret",
+                "activitypubPersonInbox",
+            }
+            <= blocked
+        )
+        self.assertIn("adminDeleteUserAccessToken", self.routes)
+        self.assertTrue(blocked.isdisjoint(self.routes))
 
     def test_docs_and_unavailable_operations(self):
         index = (ROOT / "OPERATIONS.md").read_text()
@@ -288,11 +290,13 @@ class Contract(unittest.TestCase):
         digest = digests.pop()
         self.assertRegex(digest, "^[0-9a-f]{64}$")
         pins = {
-            kind: f"tenantpkg.forgejo.{kind}@1.0.0:{digest}"
+            kind: f"tenantpkg.forgejo.{kind}@2.0.0:{digest}"
             for kind in ["forgejo.repository", "forgejo.comments"]
         }
+        connection = fixture["flows"][0]["credentials"][0]["type"]
+        self.assertRegex(connection, "^plugin:[0-9a-f]{64}$")
         with patch("examples.pins", return_value=pins):
-            self.assertEqual(fixture, examples(None))
+            self.assertEqual(fixture, examples(None, connection))
 
 
 if __name__ == "__main__":

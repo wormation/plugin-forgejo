@@ -18,15 +18,18 @@ neither an execution grant nor a claim of passing integration tests.
 The declared 512 operations include 10 deprecated operations. There are 141
 array responses, 104 page/limit pairs, one page/per_page and one page-only
 route. Only the first tag counts. No fetch or schema interpretation takes
-place in a workflow.
+place in a workflow. Version 2 maps 455 operations. The remaining 57
+appear only in the inventory and index: two require Basic authentication,
+one needs a job token, ten use federation signatures and 44 require
+protected handling of sensitive inputs or results.
 
-## Evidence required before release
+## API observations and version boundaries
 
 The `AccessToken` and `OAuth2Application` header descriptions alone cannot
 establish where issued secrets appear. The core disposable Forgejo probe
 (`crates/plugin-host/fixtures/forgejo_contract.py`) found `sha1` in the
 token creation response body and `token` and `uuid` in the repository runner
-registration body. These operations use approved worker capture.
+registration body. Version 1 used approved worker capture for these operations.
 
 `forgejo_probe.py` checks the same 17.0.4 build on loopback. On a private
 repository it verified repository search `data` and `ok`, issue and comment
@@ -52,7 +55,7 @@ The user outbox rejected Basic authentication with 400 and required a
 request signature. The instance and repository outboxes returned 405 with
 `Allow: GET` on POST. The [17.0.4 router](https://codeberg.org/forgejo/forgejo/src/tag/v17.0.4/routers/api/v1/api.go)
 registers both as GET. `operations.jsonl` preserves the two Swagger POST
-entries and records `methodOverride: GET` for those two actions only.
+entries and marks both operations unavailable.
 
 `federation_probe.py` provisioned a temporary signing key on a fresh
 sender and checked the published actor, owner and public key. The receiving
@@ -61,8 +64,7 @@ seven GETs (two actors, three outboxes, a Note and its Create activity)
 and three POSTs (instance Announce 204, repository Like 204, user Follow
 202). Outboxes returned `OrderedCollection` as `application/ld+json`.
 The fixture uses HTTP on a disposable Docker network and permits unsigned
-discovery on the sender. Production bindings require HTTPS. The installed
-fixture independently verifies signatures and digests on recorded requests.
+discovery on the sender. This direct probe is independent of the token plugin.
 
 The extended probe confirms that PATCH of a confidential OAuth application
 also returned `client_secret` in JSON. User and organization secret PUTs
@@ -74,8 +76,10 @@ also worked for the legacy administrator registration token.
 
 Administrator issuance returned `sha1` in the body. Both administrator and
 account token lists exposed the last eight characters in `token_last_eight`.
-The worker projects IDs only. Deleting the issued token via its numeric ID with the
-owner's Basic credentials returned 204. The disposable account has no
+With an all-scopes token, listing the owner's tokens succeeded, while
+creating and deleting them returned 401. Basic authentication returned
+201 and 204 respectively. The separate administrator DELETE endpoint
+accepted the admin's token and returned 204. The disposable account has no
 second factor. The probe never prints credentials or response bodies.
 
 Both OAuth responses authenticated at `/login/oauth/introspect` with a
@@ -84,5 +88,6 @@ fixed inactive token. A fresh Actions job token read its own run. The
 returned 200 with the verified key. Other direct checks covered disabled
 webhooks at all four scopes, account creation and reset, Git hook reads
 and edit, a private import, and push mirror creation, list and get.
-The installed matrix uses synthetic responses for all 512 operations;
-only the scenarios described above were checked on a live disposable server.
+The installed v2 matrix uses synthetic responses for the 455 supported
+operations. The direct probes also cover excluded operations to document
+why they need additional safeguards.

@@ -11,7 +11,7 @@ import urllib.request
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from examples import BASE, pins
+from examples import BASE, connection_type, pins
 from guided_cases import PROJECT, ROOT, TOKEN
 
 
@@ -129,21 +129,22 @@ def main():
     with api.tenant(fixture.respond) as call, tempfile.TemporaryDirectory() as cache:
         plugin = api.install(call, args.bundle)
         assert set(kinds.values()) == set(plugin["kinds"])
+        connection = connection_type(plugin)
         call(
             "PluginService/SetPluginActivation",
             package=plugin["package"],
             version=plugin["version"],
             installation=plugin["installation"],
             enabled=True,
-            hosts=["git.example.org"],
-            allowCredential=True,
+            approvedTypes=[connection],
+            acknowledgeUnsigned=True,
             operations=[dict(op, approved=True) for op in plugin["operations"]],
         )
         account = call(
             "CredentialService/CreateCredential",
             name="Forgejo review",
-            type="forgejoApi",
-            fields={"baseUrl": BASE, "token": TOKEN},
+            type=connection,
+            fields={"origin": BASE, "token": TOKEN},
         )["credential"]["id"]
         with socket.socket() as sock:
             sock.bind(("127.0.0.1", 0))
@@ -179,7 +180,6 @@ def main():
                 if args.check:
                     config = {
                         "credential": account,
-                        "baseUrl": BASE,
                         "resource": "issues",
                         "operation": "issues",
                         "address": "combined",

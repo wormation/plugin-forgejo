@@ -1,1 +1,0 @@
-{"fields":[],"protectedHttp":["adminGetRunnerRegistrationToken","adminGetRegistrationToken","orgGetRunnerRegistrationToken","repoGetRunnerRegistrationToken","userGetRunnerRegistrationToken"],"requiredHttpCredential":true}

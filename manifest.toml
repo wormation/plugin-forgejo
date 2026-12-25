@@ -1,264 +1,161 @@
 id = "forgejo"
-version = "1.0.0"
-kinds = ["forgejo.repository", "forgejo.comments", "forgejo.clientcheck", "forgejo.verify", "forgejo.declare", "forgejo.declarations", "forgejo.enroll", "forgejo.access", "forgejo.accounts", "forgejo.actions", "forgejo.activity", "forgejo.actorreads", "forgejo.admin", "forgejo.admintokens", "forgejo.branches", "forgejo.challenge", "forgejo.commits", "forgejo.discussion", "forgejo.downloads", "forgejo.federation", "forgejo.files", "forgejo.gitinfo", "forgejo.hookinfo", "forgejo.identity", "forgejo.inbox", "forgejo.instance", "forgejo.issuance", "forgejo.issues", "forgejo.job", "forgejo.members", "forgejo.migration", "forgejo.mirrorinfo", "forgejo.notifications", "forgejo.oauthclient", "forgejo.organizations", "forgejo.packages", "forgejo.passwords", "forgejo.people", "forgejo.planning", "forgejo.profile", "forgejo.projects", "forgejo.proof", "forgejo.protection", "forgejo.pulls", "forgejo.pushmirror", "forgejo.quotas", "forgejo.registration", "forgejo.registrationdirect", "forgejo.releases", "forgejo.reviews", "forgejo.revocation", "forgejo.runner", "forgejo.runners", "forgejo.scopedsecrets", "forgejo.script", "forgejo.secret", "forgejo.teams", "forgejo.time", "forgejo.token", "forgejo.tokens", "forgejo.uploads", "forgejo.variables", "forgejo.webhooks", "forgejo.wiki"]
+version = "2.0.0"
+kinds = ["forgejo.repository", "forgejo.comments", "forgejo.access", "forgejo.accounts", "forgejo.actions", "forgejo.activity", "forgejo.admin", "forgejo.branches", "forgejo.commits", "forgejo.discussion", "forgejo.downloads", "forgejo.federation", "forgejo.files", "forgejo.identity", "forgejo.instance", "forgejo.issues", "forgejo.members", "forgejo.notifications", "forgejo.organizations", "forgejo.packages", "forgejo.people", "forgejo.planning", "forgejo.profile", "forgejo.projects", "forgejo.protection", "forgejo.pulls", "forgejo.quotas", "forgejo.releases", "forgejo.reviews", "forgejo.runners", "forgejo.teams", "forgejo.time", "forgejo.uploads", "forgejo.variables", "forgejo.wiki"]
 hosts = []
-tenant_hosts = true
-http_credential = true
+hosts_from_credentials = true
 icon = "brand:forgejo"
 protocol = "0.3.0"
 
 [execution."forgejo.repository"]
 automatic_retry = false
-requires = ["expressions", "http", "required-http-credential", "forgejo-api", "binary-download", "download-envelope", "dependent-choices", "lookup:repositories:repo", "lookup:branches:ref:repo", "lookup:labels:labels:repo", "lookup:labelIds:labelId:repo"]
+requires = ["expressions", "http", "binary-download", "download-envelope", "dependent-choices"]
 
 [execution."forgejo.comments"]
 automatic_retry = false
-requires = ["expressions", "http", "required-http-credential", "forgejo-api", "batch", "lookup:repositories:repo"]
-
-[execution."forgejo.clientcheck"]
-automatic_retry = false
-requires = ["http", "required-http-credential", "protected-consume", "protected-forgejo-v2"]
-
-[execution."forgejo.verify"]
-automatic_retry = false
-requires = ["http", "required-http-credential", "protected-consume"]
-
-[execution."forgejo.declare"]
-automatic_retry = false
-requires = ["http", "required-http-credential", "protected-consume"]
-
-[execution."forgejo.declarations"]
-automatic_retry = false
-requires = ["http", "required-http-credential", "protected-consume", "protected-forgejo-v2"]
-
-[execution."forgejo.enroll"]
-automatic_retry = false
-requires = ["http", "required-http-credential", "protected-consume", "protected-forgejo-v2", "protected-capture"]
+requires = ["expressions", "http", "batch"]
 
 [execution."forgejo.access"]
 automatic_retry = false
-requires = ["expressions", "http", "required-http-credential", "forgejo-api", "dependent-choices", "lookup:repositories:repo"]
+requires = ["expressions", "http", "dependent-choices"]
 
 [execution."forgejo.accounts"]
 automatic_retry = false
-requires = ["expressions", "http", "required-http-credential", "forgejo-api"]
+requires = ["expressions", "http"]
 
 [execution."forgejo.actions"]
 automatic_retry = false
-requires = ["expressions", "http", "required-http-credential", "forgejo-api", "lookup:repositories:repo"]
+requires = ["expressions", "http"]
 
 [execution."forgejo.activity"]
 automatic_retry = false
-requires = ["expressions", "http", "required-http-credential", "forgejo-api", "dependent-choices", "lookup:repositories:repo"]
-
-[execution."forgejo.actorreads"]
-automatic_retry = false
-requires = ["http", "required-http-credential", "protected-read", "protected-forgejo-v2", "protected-forgejo-sign"]
+requires = ["expressions", "http", "dependent-choices"]
 
 [execution."forgejo.admin"]
 automatic_retry = false
-requires = ["expressions", "http", "required-http-credential", "forgejo-api", "lookup:repositories:repo"]
-
-[execution."forgejo.admintokens"]
-automatic_retry = false
-requires = ["http", "required-http-credential", "protected-read", "protected-forgejo-v2"]
+requires = ["expressions", "http"]
 
 [execution."forgejo.branches"]
 automatic_retry = false
-requires = ["expressions", "http", "required-http-credential", "forgejo-api", "dependent-choices", "lookup:repositories:repo", "lookup:branches:pathBranch:repo"]
-
-[execution."forgejo.challenge"]
-automatic_retry = false
-requires = ["http", "required-http-credential", "protected-capture", "protected-forgejo-v2"]
+requires = ["expressions", "http", "dependent-choices"]
 
 [execution."forgejo.commits"]
 automatic_retry = false
-requires = ["expressions", "http", "required-http-credential", "forgejo-api", "lookup:repositories:repo"]
+requires = ["expressions", "http"]
 
 [execution."forgejo.discussion"]
 automatic_retry = false
-requires = ["expressions", "http", "required-http-credential", "forgejo-api", "dependent-choices", "lookup:repositories:repo"]
+requires = ["expressions", "http", "dependent-choices"]
 
 [execution."forgejo.downloads"]
 automatic_retry = false
-requires = ["expressions", "http", "required-http-credential", "forgejo-api", "binary-download", "download-envelope", "lookup:repositories:repo"]
+requires = ["expressions", "http", "binary-download", "download-envelope"]
 
 [execution."forgejo.federation"]
 automatic_retry = false
-requires = ["expressions", "http", "required-http-credential", "forgejo-api", "batch"]
+requires = ["expressions", "http", "batch"]
 
 [execution."forgejo.files"]
 automatic_retry = false
-requires = ["expressions", "http", "required-http-credential", "forgejo-api", "batch", "lookup:repositories:repo"]
-
-[execution."forgejo.gitinfo"]
-automatic_retry = false
-requires = ["http", "required-http-credential", "protected-read", "protected-forgejo-v2"]
-
-[execution."forgejo.hookinfo"]
-automatic_retry = false
-requires = ["http", "required-http-credential", "protected-read", "protected-forgejo-v2"]
+requires = ["expressions", "http", "batch"]
 
 [execution."forgejo.identity"]
 automatic_retry = false
-requires = ["expressions", "http", "required-http-credential", "forgejo-api", "dependent-choices"]
-
-[execution."forgejo.inbox"]
-automatic_retry = false
-requires = ["http", "required-http-credential", "protected-forgejo-sign", "protected-forgejo-v2"]
+requires = ["expressions", "http", "dependent-choices"]
 
 [execution."forgejo.instance"]
 automatic_retry = false
-requires = ["expressions", "http", "required-http-credential", "forgejo-api", "batch", "dependent-choices"]
-
-[execution."forgejo.issuance"]
-automatic_retry = false
-requires = ["http", "required-http-credential", "protected-capture", "protected-forgejo-v2"]
+requires = ["expressions", "http", "batch", "dependent-choices"]
 
 [execution."forgejo.issues"]
 automatic_retry = false
-requires = ["expressions", "http", "required-http-credential", "forgejo-api", "dependent-choices", "lookup:repositories:repo"]
-
-[execution."forgejo.job"]
-automatic_retry = false
-requires = ["http", "required-http-credential", "protected-read", "protected-forgejo-v2"]
+requires = ["expressions", "http", "dependent-choices"]
 
 [execution."forgejo.members"]
 automatic_retry = false
-requires = ["expressions", "http", "required-http-credential", "forgejo-api", "dependent-choices"]
-
-[execution."forgejo.migration"]
-automatic_retry = false
-requires = ["http", "required-http-credential", "protected-input", "protected-forgejo-v2"]
-
-[execution."forgejo.mirrorinfo"]
-automatic_retry = false
-requires = ["http", "required-http-credential", "protected-read", "protected-forgejo-v2"]
+requires = ["expressions", "http", "dependent-choices"]
 
 [execution."forgejo.notifications"]
 automatic_retry = false
-requires = ["expressions", "http", "required-http-credential", "forgejo-api", "lookup:repositories:repo"]
-
-[execution."forgejo.oauthclient"]
-automatic_retry = false
-requires = ["http", "required-http-credential", "protected-capture", "protected-forgejo-v2"]
+requires = ["expressions", "http"]
 
 [execution."forgejo.organizations"]
 automatic_retry = false
-requires = ["expressions", "http", "required-http-credential", "forgejo-api"]
+requires = ["expressions", "http"]
 
 [execution."forgejo.packages"]
 automatic_retry = false
-requires = ["expressions", "http", "required-http-credential", "forgejo-api"]
-
-[execution."forgejo.passwords"]
-automatic_retry = false
-requires = ["http", "required-http-credential", "protected-input", "protected-forgejo-v2"]
+requires = ["expressions", "http"]
 
 [execution."forgejo.people"]
 automatic_retry = false
-requires = ["expressions", "http", "required-http-credential", "forgejo-api", "dependent-choices"]
+requires = ["expressions", "http", "dependent-choices"]
 
 [execution."forgejo.planning"]
 automatic_retry = false
-requires = ["expressions", "http", "required-http-credential", "forgejo-api", "dependent-choices", "lookup:repositories:repo"]
+requires = ["expressions", "http", "dependent-choices"]
 
 [execution."forgejo.profile"]
 automatic_retry = false
-requires = ["expressions", "http", "required-http-credential", "forgejo-api", "dependent-choices", "lookup:repositories:repo"]
+requires = ["expressions", "http", "dependent-choices"]
 
 [execution."forgejo.projects"]
 automatic_retry = false
-requires = ["expressions", "http", "required-http-credential", "forgejo-api", "lookup:repositories:repo"]
-
-[execution."forgejo.proof"]
-automatic_retry = false
-requires = ["http", "required-http-credential", "protected-input", "protected-forgejo-v2", "protected-consume"]
+requires = ["expressions", "http"]
 
 [execution."forgejo.protection"]
 automatic_retry = false
-requires = ["expressions", "http", "required-http-credential", "forgejo-api", "batch", "lookup:repositories:repo"]
+requires = ["expressions", "http", "batch"]
 
 [execution."forgejo.pulls"]
 automatic_retry = false
-requires = ["expressions", "http", "required-http-credential", "forgejo-api", "lookup:repositories:repo"]
-
-[execution."forgejo.pushmirror"]
-automatic_retry = false
-requires = ["http", "required-http-credential", "protected-input", "protected-forgejo-v2"]
+requires = ["expressions", "http"]
 
 [execution."forgejo.quotas"]
 automatic_retry = false
-requires = ["expressions", "http", "required-http-credential", "forgejo-api", "batch"]
-
-[execution."forgejo.registration"]
-automatic_retry = false
-requires = ["http", "required-http-credential", "protected-capture", "protected-forgejo-v2"]
-
-[execution."forgejo.registrationdirect"]
-automatic_retry = false
-requires = ["http", "required-http-credential", "protected-capture", "protected-forgejo-v2"]
+requires = ["expressions", "http", "batch"]
 
 [execution."forgejo.releases"]
 automatic_retry = false
-requires = ["expressions", "http", "required-http-credential", "forgejo-api", "dependent-choices", "lookup:repositories:repo"]
+requires = ["expressions", "http", "dependent-choices"]
 
 [execution."forgejo.reviews"]
 automatic_retry = false
-requires = ["expressions", "http", "required-http-credential", "forgejo-api", "dependent-choices", "lookup:repositories:repo"]
-
-[execution."forgejo.revocation"]
-automatic_retry = false
-requires = ["expressions", "http", "required-http-credential", "forgejo-api", "batch"]
-
-[execution."forgejo.runner"]
-automatic_retry = false
-requires = ["http", "required-http-credential", "protected-capture"]
+requires = ["expressions", "http", "dependent-choices"]
 
 [execution."forgejo.runners"]
 automatic_retry = false
-requires = ["expressions", "http", "required-http-credential", "forgejo-api", "dependent-choices", "lookup:repositories:repo"]
-
-[execution."forgejo.scopedsecrets"]
-automatic_retry = false
-requires = ["http", "required-http-credential", "protected-input", "protected-forgejo-v2"]
-
-[execution."forgejo.script"]
-automatic_retry = false
-requires = ["http", "required-http-credential", "protected-input", "protected-forgejo-v2"]
-
-[execution."forgejo.secret"]
-automatic_retry = false
-requires = ["http", "required-http-credential", "protected-input"]
+requires = ["expressions", "http", "dependent-choices"]
 
 [execution."forgejo.teams"]
 automatic_retry = false
-requires = ["expressions", "http", "required-http-credential", "forgejo-api", "lookup:repositories:repo"]
+requires = ["expressions", "http"]
 
 [execution."forgejo.time"]
 automatic_retry = false
-requires = ["expressions", "http", "required-http-credential", "forgejo-api", "lookup:repositories:repo"]
-
-[execution."forgejo.token"]
-automatic_retry = false
-requires = ["http", "required-http-credential", "protected-capture"]
-
-[execution."forgejo.tokens"]
-automatic_retry = false
-requires = ["http", "required-http-credential", "protected-read", "protected-forgejo-v2"]
+requires = ["expressions", "http"]
 
 [execution."forgejo.uploads"]
 automatic_retry = false
-requires = ["expressions", "http", "required-http-credential", "forgejo-api", "binary-upload", "binary-upload-form-data", "binary-upload-raw", "dependent-choices", "lookup:repositories:repo"]
+requires = ["expressions", "http", "binary-upload", "binary-upload-form-data", "binary-upload-raw", "dependent-choices"]
 
 [execution."forgejo.variables"]
 automatic_retry = false
-requires = ["expressions", "http", "required-http-credential", "forgejo-api", "dependent-choices", "lookup:repositories:repo"]
-
-[execution."forgejo.webhooks"]
-automatic_retry = false
-requires = ["http", "required-http-credential", "protected-input", "protected-forgejo-v2"]
+requires = ["expressions", "http", "dependent-choices"]
 
 [execution."forgejo.wiki"]
 automatic_retry = false
-requires = ["expressions", "http", "required-http-credential", "forgejo-api", "lookup:repositories:repo"]
+requires = ["expressions", "http"]
+
+[[credential_types]]
+id = "connection"
+label = "Forgejo connection"
+expose = true
+service_url = { label = "Forgejo base URL", path = true, placeholder = "https://git.example.org/forge", description = "Include any installation subpath. Omit /api/v1." }
+fields = [{ name = "token", label = "Access token", secret = true }]
+auth = { kind = "header", name = "Authorization", value = "token", prefix = "token " }
+test_path = "/api/v1/user"
+
+[[credential_bindings]]
+type = "connection"
+kinds = ["forgejo.repository", "forgejo.comments", "forgejo.access", "forgejo.accounts", "forgejo.actions", "forgejo.activity", "forgejo.admin", "forgejo.branches", "forgejo.commits", "forgejo.discussion", "forgejo.downloads", "forgejo.federation", "forgejo.files", "forgejo.identity", "forgejo.instance", "forgejo.issues", "forgejo.members", "forgejo.notifications", "forgejo.organizations", "forgejo.packages", "forgejo.people", "forgejo.planning", "forgejo.profile", "forgejo.projects", "forgejo.protection", "forgejo.pulls", "forgejo.quotas", "forgejo.releases", "forgejo.reviews", "forgejo.runners", "forgejo.teams", "forgejo.time", "forgejo.uploads", "forgejo.variables", "forgejo.wiki"]
+required = true

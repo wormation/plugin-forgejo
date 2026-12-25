@@ -31,15 +31,12 @@ impl api::exports::wormation::node::node::Guest for Forgejo {
                     }
                     "batch" => requires.extend([Capability::Batch, Capability::Expressions]),
                     "ordinary" => requires.push(Capability::Expressions),
-                    _ => {}
+                    _ => unreachable!("unknown generated execution mode"),
                 }
                 let description = match kind {
                     KIND => "Find repositories, triage issues, inspect builds and download files."
                         .into(),
                     COMMENTS => "Add one comment per incoming issue or pull request.".into(),
-                    _ if requires.len() == 1 => {
-                        format!("{name} with a dedicated administrator-approved binding.")
-                    }
                     _ => format!(
                         "Choose an action in {name} and check its result before connecting a write."
                     ),
@@ -76,9 +73,6 @@ impl api::exports::wormation::node::node::Guest for Forgejo {
         }
         let config: Value = serde_json::from_str(&ctx.config)
             .map_err(|_| NodeError::Config("Invalid configuration".into()))?;
-        if !matches!(mode, "download" | "upload" | "batch" | "ordinary") {
-            return operations::protected(mode, &config, &ctx);
-        }
         let key = config
             .get("operation")
             .and_then(Value::as_str)
@@ -186,11 +180,15 @@ fn validate<'a>(
     {
         return Err("select a supported operation".into());
     }
-    let raw = config["baseUrl"]
+    let connection = &config["credential"];
+    if connection["type"] != "connection" {
+        return Err("Select the Forgejo connection required by this node".into());
+    }
+    let raw = connection["url"]
         .as_str()
-        .unwrap_or_default()
+        .ok_or("Select a Forgejo connection with an instance URL")?
         .trim_end_matches('/');
-    let url = Url::parse(raw).map_err(|_| "enter a valid API base URL")?;
+    let url = Url::parse(raw).map_err(|_| "Check the Forgejo connection URL")?;
     if url.scheme() != "https"
         || url.path().ends_with("/api/v1")
         || url.host_str().is_none()
@@ -204,7 +202,7 @@ fn validate<'a>(
                     !matches!(s, "" | "." | "..")
                         && s.len() <= 255
                         && s.bytes()
-                            .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+                            .all(|b| b.is_ascii_alphanumeric() || b"._-~".contains(&b))
                 })
         })
     {
@@ -565,17 +563,34 @@ mod tests {
         request(base, &route, &config, |k| Ok(config[k].clone()))
     }
     fn fixture() -> Value {
-        json!({"baseUrl":"https://git.example.org/sub/","owner":"a","repository":"r #","operation":"file","filePath":"dir/file %2F","ref":"feature/a +","query":[{"name":"bad","value":"ignored"}]})
+        json!({"credential":{"type":"connection","url":"https://git.example.org/sub/"},"owner":"a","repository":"r #","operation":"file","filePath":"dir/file %2F","ref":"feature/a +","query":[{"name":"bad","value":"ignored"}]})
     }
     #[test]
     fn nested_file() {
-        let r = build(fixture()).unwrap();
+        let mut config = fixture();
+        config["baseUrl"] = json!("https://stale.example.org");
+        let r = build(config).unwrap();
         assert_eq!(
             r.url,
             "https://git.example.org/sub/api/v1/repos/a/r%20%23/raw/dir/file%20%252F?ref=feature%2Fa+%2B"
         );
         assert_eq!(r.max_response_bytes, FILE_LIMIT);
         assert!(r.body.is_none());
+    }
+    #[test]
+    fn requires_the_plugin_connection_even_with_a_legacy_url() {
+        for credential in [
+            Value::Null,
+            json!("saved-id"),
+            json!({"type":"connection"}),
+            json!({"type":"httpBearer","url":"https://git.example.org"}),
+            json!({"type":"forgejoApi","url":"https://git.example.org"}),
+        ] {
+            let mut config = fixture();
+            config["baseUrl"] = json!("https://git.example.org");
+            config["credential"] = credential;
+            assert!(build(config).is_err());
+        }
     }
     #[test]
     fn invalid_paths() {
@@ -597,7 +612,7 @@ mod tests {
     }
     #[test]
     fn combined_address_and_visible_issue_mode_are_authoritative() {
-        let mut c = json!({"baseUrl":"https://git.example.org/forge","resource":"issues",
+        let mut c = json!({"credential":{"type":"connection","url":"https://git.example.org/forge"},"resource":"issues",
             "operation":"createIssue","address":"combined","repo":"team/tools",
             "owner":"stale","repository":"ignored","body":"{\"title\":\"hidden\"}",
             "title":"visible","description":""});
@@ -620,7 +635,7 @@ mod tests {
 
     #[test]
     fn additional_options_preserve_repeated_values_and_reject_collisions() {
-        let mut c = json!({"baseUrl":"https://git.example.org","operation":"pullRequests",
+        let mut c = json!({"credential":{"type":"connection","url":"https://git.example.org"},"operation":"pullRequests",
             "owner":"team","repository":"tools","limit":"0","query":[
                 {"name":"labels","value":"9007199254740993"},{"name":"labels","value":"2"}]});
         assert!(
@@ -639,6 +654,7 @@ mod tests {
     #[test]
     fn fixed_instance() {
         for base in [
+            "https://git.example/forge/api/v1/",
             "http://git.example",
             "https://x@y",
             "https://x/?a",
@@ -647,7 +663,7 @@ mod tests {
             "https://x/../y",
         ] {
             let mut c = fixture();
-            c["baseUrl"] = json!(base);
+            c["credential"]["url"] = json!(base);
             assert!(build(c).is_err());
         }
     }

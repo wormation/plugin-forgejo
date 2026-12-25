@@ -12,7 +12,7 @@
       },
       "credentials": [
         {
-          "type": "forgejoApi",
+          "type": "plugin:f31b3b534c18a90005750ec4577ffcb311b36e454261c1e8d18d73de95a2023f",
           "name": "Forgejo smoke account"
         }
       ],
@@ -33,12 +33,11 @@
               "x": 270,
               "y": 0
             },
-            "type": "tenantpkg.forgejo.forgejo.repository@1.0.0:0294ec8f31238c645518defc5e05fe96303c251c6c095d044e1debc9715024e2",
+            "type": "tenantpkg.forgejo.forgejo.repository@2.0.0:bfd3101d717f5e1339c03e8b5d7bc4e25321a8c16d5e4e81f89d6eca76fd0b7d",
             "name": "List open issues",
             "disabled": false,
             "config": {
               "credential": "rustmation:credential:0",
-              "baseUrl": "https://git.example.org/forge",
               "resource": "issues",
               "operation": "issues",
               "address": "combined",
@@ -73,12 +72,11 @@
               "x": 810,
               "y": 0
             },
-            "type": "tenantpkg.forgejo.forgejo.comments@1.0.0:0294ec8f31238c645518defc5e05fe96303c251c6c095d044e1debc9715024e2",
+            "type": "tenantpkg.forgejo.forgejo.comments@2.0.0:bfd3101d717f5e1339c03e8b5d7bc4e25321a8c16d5e4e81f89d6eca76fd0b7d",
             "name": "Add comment",
             "disabled": true,
             "config": {
               "credential": "rustmation:credential:0",
-              "baseUrl": "https://git.example.org/forge",
               "operation": "issueCreateComment",
               "address": "combined",
               "repo": "team/tools",
@@ -113,7 +111,7 @@
       },
       "credentials": [
         {
-          "type": "forgejoApi",
+          "type": "plugin:f31b3b534c18a90005750ec4577ffcb311b36e454261c1e8d18d73de95a2023f",
           "name": "Forgejo smoke account"
         }
       ],
@@ -134,12 +132,11 @@
               "x": 270,
               "y": 0
             },
-            "type": "tenantpkg.forgejo.forgejo.repository@1.0.0:0294ec8f31238c645518defc5e05fe96303c251c6c095d044e1debc9715024e2",
+            "type": "tenantpkg.forgejo.forgejo.repository@2.0.0:bfd3101d717f5e1339c03e8b5d7bc4e25321a8c16d5e4e81f89d6eca76fd0b7d",
             "name": "List my repositories",
             "disabled": false,
             "config": {
               "credential": "rustmation:credential:0",
-              "baseUrl": "https://git.example.org/forge",
               "resource": "repositories",
               "operation": "userCurrentListRepos"
             }
@@ -150,12 +147,11 @@
               "x": 540,
               "y": 0
             },
-            "type": "tenantpkg.forgejo.forgejo.repository@1.0.0:0294ec8f31238c645518defc5e05fe96303c251c6c095d044e1debc9715024e2",
+            "type": "tenantpkg.forgejo.forgejo.repository@2.0.0:bfd3101d717f5e1339c03e8b5d7bc4e25321a8c16d5e4e81f89d6eca76fd0b7d",
             "name": "List pull requests",
             "disabled": false,
             "config": {
               "credential": "rustmation:credential:0",
-              "baseUrl": "https://git.example.org/forge",
               "resource": "pulls",
               "operation": "pullRequests",
               "address": "separate",
@@ -186,7 +182,7 @@
       },
       "credentials": [
         {
-          "type": "forgejoApi",
+          "type": "plugin:f31b3b534c18a90005750ec4577ffcb311b36e454261c1e8d18d73de95a2023f",
           "name": "Forgejo smoke account"
         }
       ],
@@ -207,12 +203,11 @@
               "x": 270,
               "y": 0
             },
-            "type": "tenantpkg.forgejo.forgejo.repository@1.0.0:0294ec8f31238c645518defc5e05fe96303c251c6c095d044e1debc9715024e2",
+            "type": "tenantpkg.forgejo.forgejo.repository@2.0.0:bfd3101d717f5e1339c03e8b5d7bc4e25321a8c16d5e4e81f89d6eca76fd0b7d",
             "name": "List failed runs",
             "disabled": false,
             "config": {
               "credential": "rustmation:credential:0",
-              "baseUrl": "https://git.example.org/forge",
               "resource": "actions",
               "operation": "ListActionRuns",
               "address": "combined",
@@ -226,12 +221,11 @@
               "x": 540,
               "y": 0
             },
-            "type": "tenantpkg.forgejo.forgejo.repository@1.0.0:0294ec8f31238c645518defc5e05fe96303c251c6c095d044e1debc9715024e2",
+            "type": "tenantpkg.forgejo.forgejo.repository@2.0.0:bfd3101d717f5e1339c03e8b5d7bc4e25321a8c16d5e4e81f89d6eca76fd0b7d",
             "name": "Create issue",
             "disabled": true,
             "config": {
               "credential": "rustmation:credential:0",
-              "baseUrl": "https://git.example.org/forge",
               "resource": "issues",
               "operation": "createIssue",
               "address": "combined",
@@ -264,7 +258,7 @@
       },
       "credentials": [
         {
-          "type": "forgejoApi",
+          "type": "plugin:f31b3b534c18a90005750ec4577ffcb311b36e454261c1e8d18d73de95a2023f",
           "name": "Forgejo smoke account"
         }
       ],
@@ -285,12 +279,11 @@
               "x": 270,
               "y": 0
             },
-            "type": "tenantpkg.forgejo.forgejo.repository@1.0.0:0294ec8f31238c645518defc5e05fe96303c251c6c095d044e1debc9715024e2",
+            "type": "tenantpkg.forgejo.forgejo.repository@2.0.0:bfd3101d717f5e1339c03e8b5d7bc4e25321a8c16d5e4e81f89d6eca76fd0b7d",
             "name": "Get latest release",
             "disabled": false,
             "config": {
               "credential": "rustmation:credential:0",
-              "baseUrl": "https://git.example.org/forge",
               "resource": "releases",
               "operation": "repoGetLatestRelease",
               "address": "combined",
@@ -303,12 +296,11 @@
               "x": 540,
               "y": 0
             },
-            "type": "tenantpkg.forgejo.forgejo.repository@1.0.0:0294ec8f31238c645518defc5e05fe96303c251c6c095d044e1debc9715024e2",
+            "type": "tenantpkg.forgejo.forgejo.repository@2.0.0:bfd3101d717f5e1339c03e8b5d7bc4e25321a8c16d5e4e81f89d6eca76fd0b7d",
             "name": "List attachments",
             "disabled": false,
             "config": {
               "credential": "rustmation:credential:0",
-              "baseUrl": "https://git.example.org/forge",
               "resource": "releases",
               "operation": "repoListReleaseAttachments",
               "address": "combined",
@@ -339,7 +331,7 @@
       },
       "credentials": [
         {
-          "type": "forgejoApi",
+          "type": "plugin:f31b3b534c18a90005750ec4577ffcb311b36e454261c1e8d18d73de95a2023f",
           "name": "Forgejo smoke account"
         }
       ],
@@ -360,12 +352,11 @@
               "x": 270,
               "y": 0
             },
-            "type": "tenantpkg.forgejo.forgejo.repository@1.0.0:0294ec8f31238c645518defc5e05fe96303c251c6c095d044e1debc9715024e2",
+            "type": "tenantpkg.forgejo.forgejo.repository@2.0.0:bfd3101d717f5e1339c03e8b5d7bc4e25321a8c16d5e4e81f89d6eca76fd0b7d",
             "name": "Download repository file",
             "disabled": false,
             "config": {
               "credential": "rustmation:credential:0",
-              "baseUrl": "https://git.example.org/forge",
               "resource": "code",
               "operation": "file",
               "address": "combined",

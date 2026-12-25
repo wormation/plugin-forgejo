@@ -1,20 +1,27 @@
 # Forgejo for Wormation
 
-## Guided catalog · 1.0.0
+## Guided catalog · 2.0.0
 
-Forgejo 1.0.0 maps all [512 inventoried operations](PROVENANCE.md)
-across 64 node types, including dedicated credential consumers. The
-[operation index](OPERATIONS.md) lists each selector, filter and result.
-Use the packer, server, workers and editor from Wormation 0.53.0 or later.
+Forgejo 2.0.0 supports **455 operations across 35 node types** with a single
+plugin-defined access token connection on Wormation 0.53.0. The
+[operation index](OPERATIONS.md) lists each selector, filter and result
+and explains why 57 of the [512 inventoried operations](PROVENANCE.md)
+are unavailable.
 `smoke.json` contains five inactive drafts pinned to a specific component.
 Use a disposable Forgejo instance for testing.
 
-Approve the instance hostname and HTTP credentials. For **Forgejo**, approve
-`forgejo-api` and `binary-download`. **Forgejo · Comments** needs `forgejo-api`
-and uses batched execution. Both use `automatic_retry = false`. Choose optional
-lookup permissions per field; type or map the values when those are unavailable.
-Use a saved `forgejoApi` account, enter the matching instance URL including any
-subpath, and start with **Account → Get current user**. Check `{{ $json.login }}`.
+Approve the plugin's **Forgejo connection** type. Create a connection with
+the HTTPS installation URL on the default port, including any subpath
+(for example `https://git.example.org/forge`), and a scoped access token.
+Omit `/api/v1`. Select this connection on the node. The host derives the
+destination from the connection (`hosts_from_credentials = true`), and the
+worker adds `Authorization: token …`. Start with **Account → Get
+current user** and check `{{ $json.login }}`.
+
+Approve `binary-download` for **Forgejo**. Enter or map repository,
+branch and label values. The host's live suggestions require a native
+HTTP connection, so v2 omits them.
+**Forgejo · Comments** uses batched execution. All nodes disable automatic retries.
 Marketplace access and private network policy are separate from API scopes.
 
 | Resource | Operation | Input and output |
@@ -30,9 +37,7 @@ Marketplace access and private network policy are separate from API scopes.
 | Code | Download repository file | Enter a relative path and optional ref. The next node reads `{{ $json.binary.id }}`. |
 | Account | Get current user | Verify the selected account before enabling writes. |
 
-Use the combined **Owner/Repository** mode for branch and label lookups.
-For expressions or separate fields, enter a branch or label manually. Start
-with one page. **Return all pages** stages each input's rows until completion,
+Start with one page. **Return all pages** stages each input's rows until completion,
 subject to 16 total requests. Use a Loop for larger inputs. Raw mode always
 returns a single page. Check the downstream count before enabling a write.
 Both writes in the examples are disabled. Rebind the connection and inspect
@@ -61,65 +66,29 @@ before enabling any destructive step.
   The file limit is 5,000,000 bytes and the reply limit is 64 KiB. Match
   the instance's allowed file types. A release can instead link a public
   HTTPS URL without a query string. Downloads require `binary-download`.
-- **Set repository secret** requires an approved protected input. **Create
-  access token** and **Register repository runner** require protected capture.
-  An administrator binds a dedicated connection, exact target and source or
-  new destination in the plugin settings. Review and confirm the same
-  binding in the flow. Outputs are public receipts only. After an uncertain
-  write, ask an administrator to verify or revoke it and reconcile the
-  binding before retrying.
-- Account token creation and revocation use separate origin-bound Basic
-  connections. Revoke by numeric ID. Never enter token text in a workflow.
-  Check whether the instance requires an additional authentication factor;
-  this build has no interactive second-factor prompt.
-
-### Protected bindings
-
-In the plugin settings choose **Protected HTTP bindings**, the action,
-the exact service root and a dedicated connection. Reusing an ordinary
-connection will prevent its use elsewhere. The editor offers approved
-targets for the selected connection. Select and confirm the same binding.
-These operations have no raw response mode.
-
-- Scoped actions need `protected-forgejo-v2` in addition to the grants
-  listed in the operation index. Token lists return IDs only. Hook and
-  mirror reads omit scripts, URLs, credentials and errors. The worker
-  emits one item per approved record. Use page and limit on the binding.
-- Store secret values, passwords and Git hook scripts as `protectedValue`
-  inputs. A script runs on the Forgejo server. Review it before binding.
-  Webhooks start disabled. Approve the HTTPS destination host separately
-  for webhooks, mirrors, repository imports and OAuth redirect URIs.
-- Issue tokens with explicit scopes including user read. Use **Verify an
-  issued token** to test a captured account. For registration tokens,
-  **Enroll with a registration token** must match the original scope and
-  runner name. Declare the resulting runner in that scope. Declaration
-  sets version `wormation` and clears labels. Confidential OAuth creation
-  and updates seal the client ID and secret. **Verify an issued OAuth
-  client** authenticates with an inactive introspection token.
-- **Read current Actions run ID** accepts a dedicated `forgejoJob` connection
-  with an automatic job token for up to 15 minutes after connection creation.
-  **Capture GPG challenge** binds a registered 16-digit uppercase key ID.
-  Obtain the same challenge as that user directly from Forgejo and sign
-  its bytes externally. Bind the original connection, key ID, captured
-  challenge and a protected JSON input containing `challenge` and
-  `armored_signature` to **Verify external GPG proof**.
-- Signed reads and sends require `protected-forgejo-sign`, the receiving
-  root and a separate approved actor host. A `forgejoActor` connection
-  holds the signing user URL and matching RSA key (base64 PKCS#8 DER).
-  Check ownership of the published `#main-key`. The worker sends only
-  the approved read or the fixed Announce (instance), Like (repository)
-  or Follow (user). Check federation settings on both instances.
+- For commit status requests on subpath installations, use a commit SHA
+  when the branch name contains `/`. These endpoints require an encoded
+  slash, which the host rejects under a credential's service path.
+- Operations requiring Basic authentication, job tokens, federation
+  signatures or protected handling of sensitive input and output are
+  excluded. Keep existing workflows using those operations on v1.
+  An administrator with an appropriately scoped token can still revoke
+  a user's token by numeric ID via the separate admin endpoint.
 
 ### Draft upgrades
 
-Keep old releases installed. In a separate draft, review the target digest
-and grants. The upgrade maps `issues` (also the omitted default) and
-`createIssue` to Issues, `pullRequests` and `pullRequest` to Pull requests,
-`repository` to Repositories and `file` to Code. The six operation values
-stay unchanged. Existing create bodies open in JSON mode. A 0.1.0 upgrade
-keeps full responses for JSON operations. Review query names, retries and
-downstream counts. Remove unsupported query rows or map them explicitly.
-Restore the old revision to roll back; avoid replaying writes.
+Keep previous releases installed for existing flows. In a separate draft,
+choose **Review plugin upgrades → Target configuration (JSON)**. Remove
+`baseUrl` and set `credential` to the new Forgejo connection ID. Generic HTTP
+and built-in `forgejoApi` credentials are incompatible. Never put
+the token in the workflow. A stale `baseUrl` is ignored at runtime.
+Check the destination, operation and resource before publishing.
+
+When upgrading directly from 0.1.0 or 0.2.0, explicitly select the resource
+and operation. Choose JSON mode for existing issue bodies and enable raw
+mode for JSON operations that need the 0.1.0 response envelope. Review
+query names, retries and downstream counts. Restore the previous revision
+to roll back and avoid replaying writes.
 
 ### Reproduce locally
 
@@ -138,34 +107,39 @@ sh build.sh
 wasm-tools component wit plugin.wasm
 core=../../wormation
 "$core/target/debug/wormation-server" plugin pack --manifest manifest.toml \
-  --component plugin.wasm --output target/forgejo-guided.wormation-plugin
-python3 -B parity.py --wormation "$core" --bundle target/forgejo-guided.wormation-plugin
+  --component plugin.wasm --output target/forgejo-2.0.0.wormation-plugin
+python3 -B parity.py --wormation "$core" --bundle target/forgejo-2.0.0.wormation-plugin
 python3 -B forgejo_probe.py
-python3 -B federation_probe.py
 python3 -B check_sdk.py ../../plugin-sdk/dist "$core/target/debug/wormation-server"
 ```
 
 Use a fresh pack output path. `parity.py` requires the core debug server,
-loopback fixture worker, `buf`, Python 3.11+ with `cryptography` and Docker.
+loopback fixture worker, `buf`, Python 3.11+ and Docker.
 The direct GPG probe also needs `gpg`. Add `--previous-bundle PATH` to
-verify an upgrade from 0.1.0 or 0.2.0 and a restore. For a published bundle,
+verify an upgrade from 0.1.0, 0.2.0 or 1.0.0 and a restore. For a published bundle,
 add `--marketplace` to verify its origin and digest through the Marketplace.
 When the digest changes,
 use `--export-smoke smoke.json` to save the tested examples and run again
 without that flag. `forgejo_probe.py` starts and removes its own pinned local
 Forgejo container. It probes the API directly; the plugin tests use loopback
-responses. `federation_probe.py` creates two disposable instances.
+responses.
 `guided_cases.py` checks the initial 13 actions. `installed_cases.py` checks
 the other mappings against the pinned API and records their IDs and the
 bundle digest in `target/expanded-results.json`. `--expanded-only` runs
 that second suite in isolation. See [the usability test script](USABILITY.md).
 
 The tag workflow requires `REQUIRE_FULL_CATALOG=1 python3 -B test_contract.py`.
-Keep the 512-operation execution check, the
+Keep the 455-operation execution check, the
 participant review, sensitive-route review and release approval as separate
 requirements before tagging.
 
-## Previous version · 0.2.0
+## Previous versions
+
+For workflows pinned to 1.0.0, see the [1.0.0 setup and protected
+bindings](https://github.com/wormation/plugin-forgejo/blob/v1.0.0/README.md).
+The following instructions apply only to the 0.2.0 checkout.
+
+### Version 0.2.0
 
 `forgejo` 0.2.0 provides **Integrations → Forgejo** (`forgejo.repository`).
 Use a server and workers **v0.33.0 or later** with protocol 0.3,

@@ -12,15 +12,15 @@ and disposable worker from `crates/plugin-host/fixtures/mock_worker.py`.
 Start Docker and use a private terminal:
 
 ```sh
-python3 -B review.py target/forgejo-guided-2.wormation-plugin
+python3 -B review.py target/forgejo-2.0.0.wormation-plugin
 ```
 
 For a fresh build substitute its actual bundle path. The launcher creates
 a disposable Postgres database, loopback worker, temporary editor and
 saved **Forgejo review** connection. Open the printed local editor in a
 private window. Use the temporary sign-in shown in the terminal. Give the
-participant only the connection name, instance `https://git.example.org/forge`,
-repository `team/tools`, label `Review`, file `src/guide.md` and branch
+participant only the connection name, repository `team/tools`,
+label `Review`, file `src/guide.md` and branch
 `feature/a`. The issue and comment writes increment counters in the terminal;
 they never reach Forgejo. Use State = Closed for the empty case. The synthetic
 responses support the tasks below; they do not model general Forgejo state.

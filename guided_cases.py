@@ -6,14 +6,15 @@ import urllib.request
 from pathlib import Path
 from urllib.parse import parse_qsl, urlsplit
 
-from examples import BASE, REPO, examples, pins
+from examples import BASE, REPO, connection_type, examples, pins
 
 TOKEN = "fixture-forgejo-guided-sentinel"
+OTHER_TOKEN = "fixture-forgejo-second-instance"
 ROOT = "/forge/api/v1"
 PROJECT = ROOT + "/repos/team/tools"
 
 
-def describe(call, kinds):
+def describe(call, kinds, connection):
     token = call(
         "AuthService/IssueApiToken",
         name="Guided discovery",
@@ -21,11 +22,7 @@ def describe(call, kinds):
     )["token"]
     routes = json.loads(Path("src/routes.json").read_text())
     for group, resource in sorted(
-        {
-            (r["kind"], r["resource"])
-            for r in routes.values()
-            if r["codec"] != "protected"
-        }
+        {(r["kind"], r["resource"]) for r in routes.values()}
     ):
         subset = {
             key: row
@@ -61,34 +58,45 @@ def describe(call, kinds):
         info = json.loads(data)["result"]["structuredContent"]
         fields = {f["name"]: f for f in info["configSchema"]["fields"]}
         assert {o["value"] for o in fields["operation"]["options"]} == subset.keys()
-        if "repo" in fields:
-            assert fields["repo"]["lookup"] == "repositories"
-        assert "forgejoApi" in info["credentials"][0]["types"]
+        assert all("lookup" not in f for f in fields.values())
+        assert "baseUrl" not in fields
+        assert info["credentials"][0]["types"] == [connection]
     print("MCP filtered every resource to its declared operations")
 
 
 def upgrade(api, call, previous, activation, target, credential, save, run, calls):
     old = api.install(call, previous)
-    assert old["version"] in ("0.1.0", "0.2.0")
-    (source,) = old["kinds"]
+    assert old["version"] in ("0.1.0", "0.2.0", "1.0.0")
+    source = next(k for k in old["kinds"] if ".forgejo.repository@" in k)
     call(
         "PluginService/SetPluginActivation",
         **dict(
             activation,
             version=old["version"],
             installation=old["installation"],
+            approvedTypes=[],
+            hosts=["git.example.org"],
+            allowCredential=True,
             operations=[dict(op, approved=True) for op in old["operations"]],
         ),
     )
     flow = call("FlowService/CreateFlow", name="Forgejo review")["flow"]
     (start,) = flow["nodes"]
+    legacy = call(
+        "CredentialService/CreateCredential",
+        name="Legacy Forgejo",
+        type="forgejoApi",
+        fields={"baseUrl": BASE, "token": TOKEN},
+    )["credential"]["id"]
     config = {
         "baseUrl": BASE,
         "owner": "team",
         "repository": "tools",
-        "credential": credential,
+        "credential": legacy,
         "operation": "repository",
     }
+    if old["version"] == "1.0.0":
+        config["resource"] = "repositories"
     flow["nodes"].append(
         {"id": "read", "type": source, "configJson": json.dumps(config)}
     )
@@ -101,14 +109,26 @@ def upgrade(api, call, previous, activation, target, credential, save, run, call
         expectedPublishedVersion=original.get("publishedVersion", "0"),
     )["flow"]
     calls.clear()
+    selection = {"nodeId": "read", "source": source, "target": target}
+    blocked = call(
+        "FlowService/ReviewPluginUpgrade",
+        flow=published,
+        selection=[selection],
+    )
+    assert not blocked.get("review") and not calls
+    replacement = dict(config, credential=credential, resource="repositories")
+    del replacement["baseUrl"]
+    if old["version"] == "0.1.0":
+        replacement["useRawData"] = True
     review = call(
         "FlowService/ReviewPluginUpgrade",
         flow=published,
-        selection=[{"nodeId": "read", "source": source, "target": target}],
+        selection=[dict(selection, configJson=json.dumps(replacement))],
     )
     assert review.get("review") and not calls, review.get("diagnostics")
     (patch,) = review["patch"]
     converted = json.loads(patch["configJson"])
+    assert "baseUrl" not in converted and converted["credential"] == credential
     assert (
         converted["resource"] == "repositories"
         and converted["operation"] == "repository"
@@ -127,86 +147,22 @@ def upgrade(api, call, previous, activation, target, credential, save, run, call
         expectedDraftVersion=updated["draftVersion"],
     )["flow"]
     assert restored["nodes"] == original["nodes"] and len(calls) == 1
-    calls.clear()
-    for operation, resource, extras in [
-        (
-            "issues",
-            "issues",
-            {"query": [{"name": "labels", "value": "{{ $json.label }}"}]},
-        ),
-        ("createIssue", "issues", {"body": '{"title":"{{ $json.title }}"}'}),
-        ("pullRequest", "pulls", {"number": "{{ $json.number }}"}),
-        ("pullRequests", "pulls", {"query": [{"name": "labels", "value": "99"}]}),
-        ("file", "code", {"filePath": "src/guide.md", "ref": "feature/a"}),
-    ]:
-        before = dict(config, operation=operation, **extras)
-        if not envelope and operation != "file":
-            before["useRawData"] = True
-        restored["nodes"][1]["configJson"] = json.dumps(before)
-        restored = save(call, restored)
-        review = call(
-            "FlowService/ReviewPluginUpgrade",
-            flow=restored,
-            selection=[{"nodeId": "read", "source": source, "target": target}],
-        )
-        assert review.get("review") and not calls, review.get("diagnostics")
-        mapped = json.loads(review["patch"][0]["configJson"])
-        assert mapped["resource"] == resource
-        assert all(mapped[key] == v for key, v in before.items())
-        if operation == "createIssue":
-            assert mapped["payloadMode"] == "json"
-    print(old["version"], "review, draft-only upgrade and restore passed")
-
-
-def check_lookups(call, plugin, activation, kind, credential, flow_id, calls):
-    base = {"kind": kind, "credentialId": credential, "flowId": flow_id}
-    lookup = "PluginService/LookupPluginChoices"
-
-    def denied():
-        try:
-            call(lookup, **base, field="repo")
-        except RuntimeError as err:
-            assert "approval" in str(err) and not calls
-        else:
-            raise AssertionError("Lookup admitted without approval")
-
-    denied()
-    call(
-        "PluginService/SetPluginActivation",
-        **dict(
-            activation,
-            operations=[dict(op, approved=True) for op in plugin["operations"]],
-        ),
-    )
-    for field, label, expected in [
-        ("repo", "team/tools", "team/tools"),
-        ("ref", "feature/a", "feature/a"),
-        ("labels", "Bug", "Bug"),
-        ("labelId", "Bug", "42"),
-    ]:
-        parents = {} if field == "repo" else {"repo": "team/tools"}
-        response = call(lookup, **base, field=field, parents=parents)
-        assert response["choices"] == [{"value": expected, "label": label}]
-    assert len(calls) == 4
-    calls.clear()
-    call("PluginService/SetPluginActivation", **activation)
-    denied()
-    print(
-        "Repository, branch and label lookups passed; grants revoked before manual execution"
-    )
+    print(old["version"], "manual draft upgrade and restore passed")
 
 
 def check(api, args, save, run):
     kinds = pins(args.bundle)
-    fixture = examples(args.bundle)
-    if not args.export_smoke:
-        assert json.loads(Path("smoke.json").read_text()) == fixture
     calls = []
     count = 2
     mode = ""
     observed = set()
 
     def respond(method, url, headers, raw):
+        if headers["x-fixture-origin"] == "https://other.example.org":
+            assert headers["authorization"] == "token " + OTHER_TOKEN
+            assert method == "GET" and url == "/second/site/api/v1/user" and not raw
+            calls.append((method, url, [], None))
+            return 200, {"login": "other"}
         assert headers["x-fixture-origin"] == "https://git.example.org"
         assert headers["authorization"] == "token " + TOKEN
         parts = urlsplit(url)
@@ -214,18 +170,6 @@ def check(api, args, save, run):
         query = parse_qsl(parts.query, keep_blank_values=True)
         body = json.loads(raw) if raw else None
         calls.append((method, path, query, body))
-        if mode == "lookup":
-            assert (
-                method == "GET"
-                and query == [("page", "1"), ("limit", "25")]
-                and not raw
-            )
-            if path == ROOT + "/repos/search":
-                return 200, {"ok": True, "data": [{"full_name": "team/tools"}]}
-            if path == PROJECT + "/branches":
-                return 200, [{"name": "feature/a"}]
-            assert path == PROJECT + "/labels"
-            return 200, [{"name": "Bug", "id": 42}]
         if mode == "lost":
             return None, None
         observed.add((method, path))
@@ -292,23 +236,24 @@ def check(api, args, save, run):
             call, args.bundle, "wormation/plugin-forgejo" if args.marketplace else None
         )
         assert set(kinds.values()) == set(plugin["kinds"])
+        connection = connection_type(plugin)
+        assert not plugin.get("requestsCredential")
+        fixture = examples(args.bundle, connection)
+        if not args.export_smoke:
+            assert json.loads(Path("smoke.json").read_text()) == fixture
         print("Installed bundle", hashlib.sha256(args.bundle.read_bytes()).hexdigest())
-        grants = [
-            dict(op, approved=True)
-            for op in plugin["operations"]
-            if not op["operation"].startswith("lookup:")
-        ]
+        grants = [dict(op, approved=True) for op in plugin["operations"]]
         activation = {
             "package": "forgejo",
-            "version": "1.0.0",
+            "version": plugin["version"],
             "installation": plugin["installation"],
             "enabled": True,
-            "hosts": ["git.example.org"],
-            "allowCredential": True,
+            "approvedTypes": [connection],
+            "acknowledgeUnsigned": True,
             "operations": grants,
         }
         call("PluginService/SetPluginActivation", **activation)
-        describe(call, kinds)
+        describe(call, kinds, connection)
         ids = call("VersionService/ImportBundle", bundleJson=json.dumps(fixture))[
             "flowIds"
         ]
@@ -316,9 +261,77 @@ def check(api, args, save, run):
         credential = call(
             "CredentialService/CreateCredential",
             name="Forgejo guided test",
-            type="forgejoApi",
-            fields={"baseUrl": BASE, "token": TOKEN},
+            type=connection,
+            fields={"origin": BASE, "token": TOKEN},
         )["credential"]["id"]
+        job = call("CredentialService/TestCredential", id=credential)
+        events = call("CredentialService/WatchCredentialJob", jobId=job["jobId"])
+        assert events[-1]["job"]["status"] == "succeeded"
+        assert TOKEN not in json.dumps(events)
+        assert calls == [("GET", ROOT + "/user", [], None)]
+        calls.clear()
+        observed.clear()
+        incompatible = []
+        for kind, fields in [
+            ("httpBearer", {"origin": "https://git.example.org", "token": TOKEN}),
+            ("forgejoApi", {"baseUrl": BASE, "token": TOKEN}),
+            (
+                "httpBasic",
+                {
+                    "origin": "https://git.example.org",
+                    "username": "fixture",
+                    "password": TOKEN,
+                },
+            ),
+        ]:
+            wrong = call(
+                "CredentialService/CreateCredential",
+                name="Incompatible " + kind,
+                type=kind,
+                fields=fields,
+            )["credential"]["id"]
+            incompatible.append(wrong)
+        for wrong in ["", *incompatible]:
+            try:
+                result = api.run(
+                    call,
+                    kinds["forgejo.repository"],
+                    {
+                        "credential": wrong,
+                        "resource": "account",
+                        "operation": "userGetCurrent",
+                    },
+                    [{}],
+                )
+            except RuntimeError as err:
+                assert "credential" in str(err).lower() and TOKEN not in str(err)
+            else:
+                assert result["status"] == "failed"
+            assert not calls
+        other = call(
+            "CredentialService/CreateCredential",
+            name="Second Forgejo instance",
+            type=connection,
+            fields={
+                "origin": "https://other.example.org/second/site",
+                "token": OTHER_TOKEN,
+            },
+        )["credential"]["id"]
+        result = api.run(
+            call,
+            kinds["forgejo.repository"],
+            {
+                "credential": other,
+                "baseUrl": BASE,
+                "resource": "account",
+                "operation": "userGetCurrent",
+            },
+            [{}],
+        )
+        assert result["status"] == "succeeded" and OTHER_TOKEN not in json.dumps(result)
+        assert json.loads(result["itemsJson"]) == [{"login": "other"}]
+        assert calls == [("GET", "/second/site/api/v1/user", [], None)]
+        calls.clear()
         flows = {}
         for flow_id in ids:
             flow = call("FlowService/GetFlow", id=flow_id)["flow"]
@@ -332,17 +345,6 @@ def check(api, args, save, run):
                 node["configJson"] = json.dumps(dict(config, credential=credential))
             flows[flow["name"]] = save(call, flow)
         assert not calls
-        mode = "lookup"
-        check_lookups(
-            call,
-            plugin,
-            activation,
-            kinds["forgejo.repository"],
-            credential,
-            ids[0],
-            calls,
-        )
-        mode = ""
         for sample in fixture["flows"]:
             flow = flows[sample["name"]]
             last = sample["definition"]["nodes"][-1]["id"]
@@ -381,7 +383,6 @@ def check(api, args, save, run):
         def invoke(resource, operation, **fields):
             calls.clear()
             settings = dict(
-                baseUrl=BASE,
                 credential=credential,
                 resource=resource,
                 operation=operation,
@@ -392,7 +393,12 @@ def check(api, args, save, run):
             return result
 
         for resource, operation, config, expected in [
-            ("account", "userGetCurrent", {}, [{"login": "tester"}]),
+            (
+                "account",
+                "userGetCurrent",
+                {"baseUrl": "https://stale.invalid"},
+                [{"login": "tester"}],
+            ),
             ("repositories", "repository", REPO, [{"name": "tools"}]),
             ("pulls", "pullRequest", dict(REPO, number="7"), [{"number": 7}]),
         ]:
@@ -456,7 +462,7 @@ def check(api, args, save, run):
                 calls,
             )
         calls.clear()
-        call("PluginService/SetPluginActivation", **dict(activation, operations=[]))
+        call("PluginService/SetPluginActivation", **dict(activation, approvedTypes=[]))
         try:
             result = invoke("account", "userGetCurrent")
         except RuntimeError as err:

@@ -1,152 +1,7 @@
-use crate::{
-    Context, FILE_LIMIT, JSON_LIMIT, NodeError, NodeResult, Response, Source, calls, host, inputs,
-};
+use crate::{FILE_LIMIT, JSON_LIMIT, Response, Source, calls, host, inputs};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 use url::Url;
-
-pub(super) fn protected(
-    action: &str,
-    target: &Value,
-    ctx: &Context,
-) -> Result<NodeResult, NodeError> {
-    // The host substitutes the approved public target for the entire config,
-    // checks this exact request, performs dispatch and owns the returned items.
-    let field = |k: &str| target[k].as_str().unwrap_or_default();
-    let action = if action == "scoped" {
-        field("action")
-    } else {
-        action
-    };
-    let base = field("baseUrl");
-    let root = format!("{base}/api/v1");
-    let repo = format!("{root}/repos/{}/{}/actions", field("owner"), field("repo"));
-    let name = field("name");
-    let account = field("account");
-    let endpoint = field("endpoint");
-    let rpc = format!("{base}/api/actions/runner.v1.RunnerService");
-    let (method, url, body) = match action {
-        "verifyToken" => ("GET", format!("{root}/user"), Value::Null),
-        "userVerifyGPGKey" => (
-            "POST",
-            format!("{root}/user/gpg_key_verify"),
-            json!({"key_id":name}),
-        ),
-        "verifyOAuthClient" => (
-            "POST",
-            format!("{base}/login/oauth/introspect"),
-            Value::Null,
-        ),
-        "userCreateOAuth2Application" | "userUpdateOAuth2Application" => {
-            let body = json!({"name":name,"confidential_client":true,"redirect_uris":[endpoint]});
-            let url = format!("{root}/user/applications/oauth2");
-            if action == "userCreateOAuth2Application" {
-                ("POST", url, body)
-            } else {
-                ("PATCH", format!("{url}/{account}"), body)
-            }
-        }
-        "declareRepoRunner" | "declareUserRunner" | "declareOrgRunner" | "declareAdminRunner" => (
-            "POST",
-            format!("{rpc}/Declare"),
-            json!({"version":"wormation","labels":[]}),
-        ),
-        "enrollRepoRunner" | "enrollUserRunner" | "enrollOrgRunner" | "enrollAdminRunner" => (
-            "POST",
-            format!("{rpc}/Register"),
-            json!({"name":name,"version":"wormation","labels":[]}),
-        ),
-        "updateRepoSecret" => ("PUT", format!("{repo}/secrets/{name}"), json!({})),
-        "registerRepoRunner" => ("POST", format!("{repo}/runners"), json!({"name":name})),
-        "userCreateToken" => (
-            "POST",
-            format!("{root}/users/{}/tokens", field("account")),
-            json!({"name":name,"scopes":target["scopes"]}),
-        ),
-        _ => {
-            let invalid = || NodeError::Config("Unknown protected action".into());
-            let route: Value =
-                serde_json::from_str(crate::registry::route(action).ok_or_else(invalid)?)
-                    .map_err(|_| invalid())?;
-            if route["codec"] != "protected" {
-                return Err(invalid());
-            }
-            let mut path = route["path"].as_str().ok_or_else(invalid)?.to_owned();
-            for (key, value) in [
-                ("org", field("owner")),
-                ("owner", field("owner")),
-                ("repo", field("repo")),
-                ("username", account),
-                ("user-id", account),
-                ("repository-id", account),
-                ("activity-id", name),
-                ("id", name),
-                ("name", name),
-                ("secretname", name),
-            ] {
-                path = path.replace(&format!("{{{key}}}"), value);
-            }
-            let mut url = format!("{root}{path}");
-            for key in ["page", "limit"] {
-                if let Some(n) = target[key].as_u64().filter(|n| *n != 0) {
-                    url.push(if url.contains('?') { '&' } else { '?' });
-                    url.push_str(&format!("{key}={n}"));
-                }
-            }
-            let method = match route["method"].as_str() {
-                Some("GET") => "GET",
-                Some("POST") => "POST",
-                Some("PATCH") => "PATCH",
-                Some("PUT") => "PUT",
-                _ => return Err(invalid()),
-            };
-            let body = match action {
-                "updateOrgSecret" | "updateUserSecret" | "repoEditGitHook" => json!({}),
-                "registerOrgRunner" | "registerAdminRunner" | "registerUserRunner" => {
-                    json!({"name":name})
-                }
-                "adminCreateUserAccessToken" => json!({"name":name,"scopes":target["scopes"]}),
-                "adminCreateUser" => {
-                    json!({"username":account,"email":field("email"),"must_change_password":true})
-                }
-                "adminEditUser" => json!({"must_change_password":true}),
-                "repoAddPushMirror" => {
-                    json!({"remote_address":endpoint,"remote_username":account,"interval":"8h0m0s","sync_on_commit":false})
-                }
-                "repoMigrate" => {
-                    json!({"service":"git","clone_addr":endpoint,"auth_username":account,"repo_owner":field("owner"),"repo_name":field("repo"),"private":true})
-                }
-                _ if action.ends_with("CreateHook") || action.ends_with("EditHook") => {
-                    let mut b =
-                        json!({"active":false,"config":{"url":endpoint,"content_type":"json"}});
-                    if method == "POST" {
-                        b["type"] = json!("forgejo");
-                    }
-                    b
-                }
-                _ if method == "GET" || action.starts_with("activitypub") => Value::Null,
-                _ => return Err(invalid()),
-            };
-            (method, url, body)
-        }
-    };
-    let req = host::HttpRequest {
-        method: method.into(),
-        url,
-        headers: vec![],
-        body: (!body.is_null()).then(|| body.to_string().into_bytes()),
-        timeout_ms: 30000,
-        max_response_bytes: JSON_LIMIT,
-    };
-    for port in &ctx.inputs {
-        let items: Vec<serde::de::IgnoredAny> = serde_json::from_str(&port.items)
-            .map_err(|_| NodeError::Config("Invalid protected input".into()))?;
-        for _ in items {
-            host::http_fetch(&req).map_err(NodeError::Execution)?;
-        }
-    }
-    Ok(NodeResult::Output(vec![]))
-}
 
 fn check(shape: &Value, v: &Value) -> bool {
     if shape["enum"]
@@ -216,6 +71,7 @@ impl<F: Fn(&str) -> Result<Value, String>> Request<'_, F> {
     }
     fn path(&self, url: &mut Url) -> Result<(), String> {
         let r = self.route;
+        let url_root = url.path() == "/";
         let mut path = url.path_segments_mut().map_err(|_| "Invalid instance")?;
         path.pop_if_empty().extend(["api", "v1"]);
         let address = if r["pathArgs"].get("repo").is_some() {
@@ -277,9 +133,17 @@ impl<F: Fn(&str) -> Result<Value, String>> Request<'_, F> {
                     for part in value.split('/') {
                         inputs::segment(part)?;
                     }
-                    if key == "filepath" {
+                    // These Forgejo routes accept nested names as trailing path
+                    // components. The host rejects encoded slashes under a service path.
+                    if key == "filepath"
+                        || matches!(key, "basehead" | "branch" | "tag" | "archive")
+                        || (key == "ref" && r["id"] == "repoListGitRefs")
+                    {
                         path.extend(value.split('/'));
                         continue;
+                    }
+                    if value.contains('/') && !url_root {
+                        return Err("Use a commit SHA or a ref without slashes for commit status on a subpath installation".into());
                     }
                 } else {
                     inputs::segment(&value)?;
@@ -505,7 +369,7 @@ mod tests {
     fn prepare(op: &str, mut config: Value) -> Result<host::HttpRequest, String> {
         let route: Value = serde_json::from_str(registry::route(op).unwrap()).unwrap();
         config["operation"] = json!(op);
-        config["baseUrl"] = json!("https://git.example/forge");
+        config["credential"] = json!({"type":"connection","url":"https://git.example/forge"});
         let (url, _, _) = validate(route["kind"].as_str().unwrap(), &config, &route)?;
         Request {
             route: &route,
@@ -562,17 +426,37 @@ mod tests {
     }
 
     #[test]
-    fn revocation_accepts_only_numeric_ids() {
-        let mut cfg = json!({"pathUsername":"fixture","pathToken":"7","confirm_userDeleteAccessToken":"userDeleteAccessToken"});
+    fn admin_revocation_accepts_only_numeric_ids() {
+        let mut cfg = json!({"pathUsername":"fixture","pathToken":"7","confirm_adminDeleteUserAccessToken":"adminDeleteUserAccessToken"});
         assert!(
-            prepare("userDeleteAccessToken", cfg.clone())
+            prepare("adminDeleteUserAccessToken", cfg.clone())
                 .unwrap()
                 .url
-                .ends_with("/users/fixture/tokens/7")
+                .ends_with("/admin/users/fixture/tokens/7")
         );
         for invalid in ["fixture-secret", "0", "../7", "-1"] {
             cfg["pathToken"] = json!(invalid);
-            assert!(prepare("userDeleteAccessToken", cfg.clone()).is_err());
+            assert!(prepare("adminDeleteUserAccessToken", cfg.clone()).is_err());
+        }
+    }
+
+    #[test]
+    fn nested_refs_stay_inside_the_repository() {
+        let mut cfg = json!({"owner":"team","repository":"tools","pathBranch":"feature/a","pathRef":"feature/a"});
+        assert!(
+            prepare("repoGetBranch", cfg.clone())
+                .unwrap()
+                .url
+                .ends_with("/branches/feature/a")
+        );
+        assert!(
+            prepare("repoGetCombinedStatusByRef", cfg.clone())
+                .unwrap_err()
+                .contains("commit SHA")
+        );
+        for invalid in ["feature/../a", "/main", "feature//a", "feature/"] {
+            cfg["pathBranch"] = json!(invalid);
+            assert!(prepare("repoGetBranch", cfg.clone()).is_err());
         }
     }
 

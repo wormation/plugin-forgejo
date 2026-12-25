@@ -41,7 +41,6 @@ jobs:
           pnpm install --frozen-lockfile
           cargo build --locked -p wormation-server
           python3 -B crates/plugin-host/fixtures/mock_worker.py
-      - run: python3 -m pip install cryptography==51.0.1
       - name: Exercise every mapped operation with a disposable tenant
         env:
           BUNDLE: ${{ steps.build.outputs.bundle-path }}

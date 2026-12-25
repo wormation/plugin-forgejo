@@ -593,9 +593,9 @@ if __name__ == "__main__":
     import integration
 
     version = json.loads(args.bundle.read_bytes())["manifest"]["version"]
-    if version == "1.0.0":
+    if version == "2.0.0":
         if args.migration:
-            parser.error("Native replacement migration is unavailable for 1.0.0")
+            parser.error("Native replacement migration is unavailable for 2.0.0")
         import guided_cases
         import installed_cases
 
