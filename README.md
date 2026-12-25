@@ -3,7 +3,8 @@
 ## Guided catalog · 2.0.0
 
 Forgejo 2.0.0 supports **455 operations across 35 node types** with a single
-plugin-defined access token connection on Wormation 0.53.0. The
+plugin-defined access token connection. Upgrade the server, editor and all
+workers to **Wormation 0.62.0 or later** before installing this version. The
 [operation index](OPERATIONS.md) lists each selector, filter and result
 and explains why 57 of the [512 inventoried operations](PROVENANCE.md)
 are unavailable.
@@ -18,9 +19,8 @@ destination from the connection (`hosts_from_credentials = true`), and the
 worker adds `Authorization: token …`. Start with **Account → Get
 current user** and check `{{ $json.login }}`.
 
-Approve `binary-download` for **Forgejo**. Enter or map repository,
-branch and label values. The host's live suggestions require a native
-HTTP connection, so v2 omits them.
+Approve `binary-download` for **Forgejo**. See [Look up values](#look-up-values)
+for optional field permissions.
 **Forgejo · Comments** uses batched execution. All nodes disable automatic retries.
 Marketplace access and private network policy are separate from API scopes.
 
@@ -43,6 +43,36 @@ returns a single page. Check the downstream count before enabling a write.
 Both writes in the examples are disabled. Rebind the connection and inspect
 the instance, repository and data before enabling them. Verify any uncertain
 write directly in Forgejo before retrying.
+
+### Look up values
+
+Select your connection first. In **Manage capabilities**, review each
+`choices:<field>` permission for the node type and version you use. Each
+**Look up**, search refresh or next page makes one authenticated GET under
+the connection's installation path. Only the chosen value goes into the
+draft. Opening a node or running a workflow makes no lookup requests.
+
+| Input | Field permission | GET under `/api/v1` | Value saved |
+|---|---|---|---|
+| Owner/Repository | `choices:repo` | `/repos/search` | `team/tools` |
+| Owner | `choices:owner` | `/users/search` | Login; enter an organization manually if absent |
+| Repository | `choices:repository` | `/users/{owner}/repos` | Name only |
+| Branch or ref | `choices:ref`, `choices:pathBranch` | `/repos/{owner}/{repository}/branches` | Branch name |
+| Issue labels | `choices:labels` | `/repos/{owner}/{repository}/labels` | One label name; type a comma-separated list for several |
+| Pull request label | `choices:labelId` | `/repos/{owner}/{repository}/labels` | Decimal ID |
+| Release attachments | `choices:releaseId` | `/repos/{owner}/{repository}/releases` | Decimal ID selected by tag |
+
+Use **Owner/Repository** to search across repositories. For dependent
+lookups, choose **Owner and repository**, then set literal values for
+both fields. For example, choose `team`, then `tools`, then look up
+`feature/a` under **Code → Download repository file**. Review dependent
+values after changing the connection or repository. You can always type
+or map values, including tags and commit hashes, without lookup grants.
+
+Pages request 25 results. Owner, combined repository and release searches
+send `q` to Forgejo. Other searches filter the current page; check the
+next page even if no rows match. If access is denied, use manual entry or
+check the connection's scopes and the field grant.
 
 ### Extended operations and permissions
 
@@ -92,7 +122,7 @@ to roll back and avoid replaying writes.
 
 ### Reproduce locally
 
-The standalone build uses SDK 0.4.0 with `guest-v3` and `forms`.
+The standalone build uses SDK 0.6.0 with `guest-v3` and `forms`.
 `check_sdk.py` verifies the same sources against the packaged SDK in
 a temporary directory.
 
@@ -108,7 +138,8 @@ wasm-tools component wit plugin.wasm
 core=../../wormation
 "$core/target/debug/wormation-server" plugin pack --manifest manifest.toml \
   --component plugin.wasm --output target/forgejo-2.0.0.wormation-plugin
-python3 -B parity.py --wormation "$core" --bundle target/forgejo-2.0.0.wormation-plugin
+python3 -B parity.py --wormation "$core" --bundle target/forgejo-2.0.0.wormation-plugin \
+  --export-smoke target/local-smoke.json
 python3 -B forgejo_probe.py
 python3 -B check_sdk.py ../../plugin-sdk/dist "$core/target/debug/wormation-server"
 ```

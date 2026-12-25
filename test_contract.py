@@ -93,6 +93,38 @@ class Contract(unittest.TestCase):
                 [code for code in op["responses"] if 200 <= int(code) < 300],
             )
 
+    def test_declared_lookups(self):
+        manifest = tomllib.loads((ROOT / "manifest.toml").read_text())
+        for kind, policy in manifest["execution"].items():
+            schema = read("src/" + kind.split(".")[1] + ".json")
+            fields = {f["name"] for f in schema["fields"]}
+            routes = schema.get("lookups", {})
+            expected = fields & {
+                "owner",
+                "repository",
+                "repo",
+                "labels",
+                "labelId",
+                "releaseId",
+                "ref",
+                "pathBranch",
+            }
+            self.assertEqual(routes.keys(), expected)
+            self.assertCountEqual(
+                [r for r in policy["requires"] if r.startswith("choices:")],
+                ["choices:" + key for key in expected],
+            )
+            for route in routes.values():
+                self.assertTrue(route["path"].startswith("/api/v1/"))
+                path = route["path"][7:].replace("{repository}", "{repo}")
+                path = path.replace("/users/{owner}/", "/users/{username}/")
+                params = self.source["GET", path]["parameters"]
+                query = {p["name"] for p in params if p["in"] == "query"}
+                self.assertEqual(route["page"], {"param": "page", "size": "limit"})
+                self.assertTrue({"page", "limit"} <= query)
+                if "search" in route:
+                    self.assertIn(route["search"], query)
+
     def test_reachable_choices(self):
         manifest = tomllib.loads((ROOT / "manifest.toml").read_text())
         self.assertTrue(manifest["hosts_from_credentials"])

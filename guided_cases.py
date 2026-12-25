@@ -58,10 +58,95 @@ def describe(call, kinds, connection):
         info = json.loads(data)["result"]["structuredContent"]
         fields = {f["name"]: f for f in info["configSchema"]["fields"]}
         assert {o["value"] for o in fields["operation"]["options"]} == subset.keys()
-        assert all("lookup" not in f for f in fields.values())
+        schema = json.loads(Path("src", group.split(".")[1] + ".json").read_text())
+        declared = schema.get("lookups", {})
+        assert {k for k, f in fields.items() if f.get("lookup") == "declared"} == (
+            fields.keys() & declared.keys()
+        )
+        for key in fields.keys() & declared.keys():
+            path = declared[key]["path"]
+            parents = {p["name"] for p in fields[key].get("lookupParents", [])}
+            assert parents == {
+                p for p in ("owner", "repository") if "{" + p + "}" in path
+            }
         assert "baseUrl" not in fields
         assert info["credentials"][0]["types"] == [connection]
     print("MCP filtered every resource to its declared operations")
+
+
+def check_lookups(call, kinds, credential, activation, calls, flow):
+    kind = kinds["forgejo.repository"]
+    parents = {"owner": "team", "repository": "tools"}
+
+    def lookup(field, *, denied=None, node=kind, **params):
+        calls.clear()
+        try:
+            page = call(
+                "PluginService/LookupPluginChoices",
+                kind=node,
+                field=field,
+                flowId=flow,
+                credentialId=credential,
+                **params,
+            )
+        except RuntimeError as err:
+            assert denied and denied in str(err) and TOKEN not in str(err), err
+            assert not calls
+            return
+        assert not denied and TOKEN not in json.dumps(page)
+        assert len(calls) == 1 and calls[0][0] == "GET" and calls[0][3] is None
+        return page
+
+    def withhold(operation):
+        grants = [g for g in activation["operations"] if g["operation"] != operation]
+        call("PluginService/SetPluginActivation", **dict(activation, operations=grants))
+
+    withhold("choices:repo")
+    lookup("repo", denied="approval")
+    call("PluginService/SetPluginActivation", **activation)
+    first = lookup("repo", search="tools")
+    assert first["choices"][0] == {"label": "team/tools", "value": "team/tools"}
+    assert calls[0][1:3] == (
+        ROOT + "/repos/search",
+        [("q", "tools"), ("page", "1"), ("limit", "25")],
+    )
+    assert not lookup("repo", search="tools", continuation=first["continuation"]).get(
+        "choices"
+    )
+    assert calls[0][2][1] == ("page", "2")
+    assert lookup("owner", search="team")["choices"] == [
+        {"label": "team", "value": "team"}
+    ]
+    assert lookup("repository", parents={"owner": "team"})["choices"] == [
+        {"label": "tools", "value": "tools"}
+    ]
+    lookup("ref", parents=dict(parents, owner="{{ $json.owner }}"), denied="literal")
+    lookup("ref", parents={"owner": "team"}, denied="literal")
+    branch = [{"label": "feature/a", "value": "feature/a"}]
+    assert lookup("ref", parents=parents, search="feature")["choices"] == branch
+    assert (
+        lookup(
+            "pathBranch",
+            parents=parents,
+            node=kinds["forgejo.branches"],
+            search="feature",
+        )["choices"]
+        == branch
+    )
+    assert lookup("labels", parents=parents)["choices"] == [
+        {"label": "Review", "value": "Review"}
+    ]
+    assert lookup("labelId", parents=parents)["choices"] == [
+        {"label": "Review", "value": "42"}
+    ]
+    assert lookup("releaseId", parents=parents, search="v3")["choices"] == [
+        {"label": "v3", "value": "55"}
+    ]
+    withhold("choices:labelId")
+    lookup("labelId", parents=parents, denied="approval")
+    assert lookup("labels", parents=parents)["choices"][0]["value"] == "Review"
+    call("PluginService/SetPluginActivation", **activation)
+    print("Forgejo lookup GETs, paging, literal parents and per-field grants passed")
 
 
 def upgrade(api, call, previous, activation, target, credential, save, run, calls):
@@ -170,6 +255,29 @@ def check(api, args, save, run):
         query = parse_qsl(parts.query, keep_blank_values=True)
         body = json.loads(raw) if raw else None
         calls.append((method, path, query, body))
+        if mode == "lookups":
+            assert method == "GET" and not raw
+            page = dict(query)["page"]
+            assert query[-2:] == [("page", page), ("limit", "25")]
+            if path == ROOT + "/repos/search":
+                repos = [{"full_name": "team/tools"}] + [
+                    {"full_name": f"team/tools{i}"} for i in range(24)
+                ]
+                return 200, {"ok": True, "data": repos if page == "1" else []}
+            assert page == "1"
+            routes = {
+                ROOT + "/users/search": (
+                    [("q", "team")],
+                    {"data": [{"login": "team"}]},
+                ),
+                ROOT + "/users/team/repos": ([], [{"name": "tools"}]),
+                PROJECT + "/branches": ([], [{"name": "main"}, {"name": "feature/a"}]),
+                PROJECT + "/labels": ([], [{"id": 42, "name": "Review"}]),
+                PROJECT + "/releases": ([("q", "v3")], [{"tag_name": "v3", "id": 55}]),
+            }
+            expected_query, result = routes[path]
+            assert query[:-2] == expected_query
+            return 200, result
         if mode == "lost":
             return None, None
         observed.add((method, path))
@@ -269,6 +377,9 @@ def check(api, args, save, run):
         assert events[-1]["job"]["status"] == "succeeded"
         assert TOKEN not in json.dumps(events)
         assert calls == [("GET", ROOT + "/user", [], None)]
+        mode = "lookups"
+        check_lookups(call, kinds, credential, activation, calls, ids[0])
+        mode = ""
         calls.clear()
         observed.clear()
         incompatible = []

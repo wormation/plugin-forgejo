@@ -78,12 +78,15 @@ class Fixture:
         routes = {
             ROOT + "/user": {"login": "reviewer"},
             ROOT + "/user/repos": [repo],
+            ROOT + "/users/search": {"ok": True, "data": [repo["owner"]]},
+            ROOT + "/users/team/repos": [repo],
             ROOT + "/repos/search": {"ok": True, "data": [repo]},
             PROJECT: repo,
             PROJECT + "/issues": issues,
             PROJECT + "/pulls": [{"number": 9, "title": "Fix the guide"}],
             PROJECT + "/pulls/9": {"number": 9, "title": "Fix the guide"},
             PROJECT + "/labels": [{"name": "Review", "id": 42}],
+            PROJECT + "/releases": [{"id": 55, "tag_name": "v3.0"}],
             PROJECT + "/branches": [{"name": "feature/a"}, {"name": "main"}],
             PROJECT + "/actions/runs": {
                 "workflow_runs": [

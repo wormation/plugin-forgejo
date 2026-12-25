@@ -133,11 +133,19 @@ def verify(container):
     assert repos[0]["full_name"] == "fixture/tools"
     info, _ = call("GET", project)
     assert info["owner"]["login"] == "fixture"
-    search, _ = call("GET", "/repos/search?q=tools")
+    users, _ = call("GET", "/users/search?q=fixture&page=1&limit=25")
+    assert users["data"][0]["login"] == "fixture"
+    owned, _ = call("GET", "/users/fixture/repos?page=1&limit=25")
+    assert owned[0]["name"] == "tools"
+    search, _ = call("GET", "/repos/search?q=tools&page=1&limit=25")
     assert search["ok"] and search["data"][0]["full_name"] == "fixture/tools"
     branches, _ = call("GET", project + "/branches?page=1&limit=25")
     assert branches[0]["name"] == "main"
-    call("GET", project + "/labels?page=1&limit=25")
+    label, _ = call(
+        "POST", project + "/labels", 201, {"name": "Review", "color": "#ffeeaa"}
+    )
+    labels, _ = call("GET", project + "/labels?page=1&limit=25")
+    assert (labels[0]["id"], labels[0]["name"]) == (label["id"], "Review")
     raw, _ = call("GET", project + "/raw/README.md?ref=main")
     assert isinstance(raw, bytes) and raw
     for i in range(2):
@@ -192,6 +200,8 @@ def verify(container):
     )
     latest, _ = call("GET", project + "/releases/latest")
     assert latest["id"] == release["id"]
+    releases, _ = call("GET", project + "/releases?q=First&page=1&limit=25")
+    assert (releases[0]["tag_name"], releases[0]["id"]) == ("v1", release["id"])
     path = project + f"/releases/{latest['id']}/assets"
     assets, _ = call("GET", path)
     assert assets == []

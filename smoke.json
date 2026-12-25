@@ -12,7 +12,7 @@
       },
       "credentials": [
         {
-          "type": "plugin:f31b3b534c18a90005750ec4577ffcb311b36e454261c1e8d18d73de95a2023f",
+          "type": "plugin:b9b54cbf5f14eb5da86e31ff44e979eb12e49fc38f622acc1f95077efe7bbb81",
           "name": "Forgejo smoke account"
         }
       ],
@@ -33,7 +33,7 @@
               "x": 270,
               "y": 0
             },
-            "type": "tenantpkg.forgejo.forgejo.repository@2.0.0:bfd3101d717f5e1339c03e8b5d7bc4e25321a8c16d5e4e81f89d6eca76fd0b7d",
+            "type": "tenantpkg.forgejo.forgejo.repository@2.0.0:8c354080b7220666cb5f4ed41959bd8765c5befdb2e22028f038335cdb65eb10",
             "name": "List open issues",
             "disabled": false,
             "config": {
@@ -72,7 +72,7 @@
               "x": 810,
               "y": 0
             },
-            "type": "tenantpkg.forgejo.forgejo.comments@2.0.0:bfd3101d717f5e1339c03e8b5d7bc4e25321a8c16d5e4e81f89d6eca76fd0b7d",
+            "type": "tenantpkg.forgejo.forgejo.comments@2.0.0:8c354080b7220666cb5f4ed41959bd8765c5befdb2e22028f038335cdb65eb10",
             "name": "Add comment",
             "disabled": true,
             "config": {
@@ -111,7 +111,7 @@
       },
       "credentials": [
         {
-          "type": "plugin:f31b3b534c18a90005750ec4577ffcb311b36e454261c1e8d18d73de95a2023f",
+          "type": "plugin:b9b54cbf5f14eb5da86e31ff44e979eb12e49fc38f622acc1f95077efe7bbb81",
           "name": "Forgejo smoke account"
         }
       ],
@@ -132,7 +132,7 @@
               "x": 270,
               "y": 0
             },
-            "type": "tenantpkg.forgejo.forgejo.repository@2.0.0:bfd3101d717f5e1339c03e8b5d7bc4e25321a8c16d5e4e81f89d6eca76fd0b7d",
+            "type": "tenantpkg.forgejo.forgejo.repository@2.0.0:8c354080b7220666cb5f4ed41959bd8765c5befdb2e22028f038335cdb65eb10",
             "name": "List my repositories",
             "disabled": false,
             "config": {
@@ -147,7 +147,7 @@
               "x": 540,
               "y": 0
             },
-            "type": "tenantpkg.forgejo.forgejo.repository@2.0.0:bfd3101d717f5e1339c03e8b5d7bc4e25321a8c16d5e4e81f89d6eca76fd0b7d",
+            "type": "tenantpkg.forgejo.forgejo.repository@2.0.0:8c354080b7220666cb5f4ed41959bd8765c5befdb2e22028f038335cdb65eb10",
             "name": "List pull requests",
             "disabled": false,
             "config": {
@@ -182,7 +182,7 @@
       },
       "credentials": [
         {
-          "type": "plugin:f31b3b534c18a90005750ec4577ffcb311b36e454261c1e8d18d73de95a2023f",
+          "type": "plugin:b9b54cbf5f14eb5da86e31ff44e979eb12e49fc38f622acc1f95077efe7bbb81",
           "name": "Forgejo smoke account"
         }
       ],
@@ -203,7 +203,7 @@
               "x": 270,
               "y": 0
             },
-            "type": "tenantpkg.forgejo.forgejo.repository@2.0.0:bfd3101d717f5e1339c03e8b5d7bc4e25321a8c16d5e4e81f89d6eca76fd0b7d",
+            "type": "tenantpkg.forgejo.forgejo.repository@2.0.0:8c354080b7220666cb5f4ed41959bd8765c5befdb2e22028f038335cdb65eb10",
             "name": "List failed runs",
             "disabled": false,
             "config": {
@@ -221,7 +221,7 @@
               "x": 540,
               "y": 0
             },
-            "type": "tenantpkg.forgejo.forgejo.repository@2.0.0:bfd3101d717f5e1339c03e8b5d7bc4e25321a8c16d5e4e81f89d6eca76fd0b7d",
+            "type": "tenantpkg.forgejo.forgejo.repository@2.0.0:8c354080b7220666cb5f4ed41959bd8765c5befdb2e22028f038335cdb65eb10",
             "name": "Create issue",
             "disabled": true,
             "config": {
@@ -258,7 +258,7 @@
       },
       "credentials": [
         {
-          "type": "plugin:f31b3b534c18a90005750ec4577ffcb311b36e454261c1e8d18d73de95a2023f",
+          "type": "plugin:b9b54cbf5f14eb5da86e31ff44e979eb12e49fc38f622acc1f95077efe7bbb81",
           "name": "Forgejo smoke account"
         }
       ],
@@ -279,7 +279,7 @@
               "x": 270,
               "y": 0
             },
-            "type": "tenantpkg.forgejo.forgejo.repository@2.0.0:bfd3101d717f5e1339c03e8b5d7bc4e25321a8c16d5e4e81f89d6eca76fd0b7d",
+            "type": "tenantpkg.forgejo.forgejo.repository@2.0.0:8c354080b7220666cb5f4ed41959bd8765c5befdb2e22028f038335cdb65eb10",
             "name": "Get latest release",
             "disabled": false,
             "config": {
@@ -296,7 +296,7 @@
               "x": 540,
               "y": 0
             },
-            "type": "tenantpkg.forgejo.forgejo.repository@2.0.0:bfd3101d717f5e1339c03e8b5d7bc4e25321a8c16d5e4e81f89d6eca76fd0b7d",
+            "type": "tenantpkg.forgejo.forgejo.repository@2.0.0:8c354080b7220666cb5f4ed41959bd8765c5befdb2e22028f038335cdb65eb10",
             "name": "List attachments",
             "disabled": false,
             "config": {
@@ -331,7 +331,7 @@
       },
       "credentials": [
         {
-          "type": "plugin:f31b3b534c18a90005750ec4577ffcb311b36e454261c1e8d18d73de95a2023f",
+          "type": "plugin:b9b54cbf5f14eb5da86e31ff44e979eb12e49fc38f622acc1f95077efe7bbb81",
           "name": "Forgejo smoke account"
         }
       ],
@@ -352,7 +352,7 @@
               "x": 270,
               "y": 0
             },
-            "type": "tenantpkg.forgejo.forgejo.repository@2.0.0:bfd3101d717f5e1339c03e8b5d7bc4e25321a8c16d5e4e81f89d6eca76fd0b7d",
+            "type": "tenantpkg.forgejo.forgejo.repository@2.0.0:8c354080b7220666cb5f4ed41959bd8765c5befdb2e22028f038335cdb65eb10",
             "name": "Download repository file",
             "disabled": false,
             "config": {

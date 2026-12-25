@@ -360,6 +360,21 @@ mod tests {
     }
 
     #[test]
+    fn declared_lookups_round_trip_through_sdk() {
+        for descriptor in Forgejo::descriptors() {
+            let schema: Value = serde_json::from_str(&descriptor.config_schema).unwrap();
+            let mut form = schema.clone();
+            if let Some(routes) = form.as_object_mut().unwrap().remove("lookups") {
+                for (field, route) in routes.as_object().unwrap() {
+                    form = wormation_plugin_sdk::forms::with_lookup(form, field, route.clone())
+                        .unwrap_or_else(|e| panic!("{}.{field}: {e}", descriptor.kind));
+                }
+                assert_eq!(form, schema);
+            }
+        }
+    }
+
+    #[test]
     fn static_output_control_is_only_for_json() {
         for descriptor in Forgejo::descriptors() {
             let schema = serde_json::from_str(&descriptor.config_schema).unwrap();

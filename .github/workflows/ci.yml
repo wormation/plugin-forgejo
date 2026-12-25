@@ -24,7 +24,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           repository: wormation/wormation
-          ref: 85d8f4c0ce24de08271675166faac6fd070b45cb
+          ref: a901636a52f5861a9e79c695174a134bd4bb95a3 # v0.63.0
           path: core
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce

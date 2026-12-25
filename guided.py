@@ -270,6 +270,46 @@ def form(actions, comments):
     return schema
 
 
+def add_lookups(schema):
+    fields = {f["name"]: f for f in schema["fields"]}
+    if "repo" not in fields:
+        return
+
+    def route(path, label, value=None, items="", **options):
+        return {
+            "path": "/api/v1" + path,
+            "items": items,
+            "page": {"param": "page", "size": "limit"},
+            "label": [label],
+            "value": value or label,
+            **options,
+        }
+
+    # A path placeholder is one URL segment. Never substitute "owner/repo".
+    project = "/repos/{owner}/{repository}/"
+    lookups = {
+        "repo": route("/repos/search", "/full_name", items="/data", search="q"),
+        "owner": route("/users/search", "/login", items="/data", search="q"),
+        "repository": route("/users/{owner}/repos", "/name"),
+    }
+    children = {
+        "ref": route(project + "branches", "/name"),
+        "pathBranch": route(project + "branches", "/name"),
+        "labels": route(project + "labels", "/name"),
+        "labelId": route(project + "labels", "/name", "/id"),
+        "releaseId": route(project + "releases", "/tag_name", "/id", search="q"),
+    }
+    for key, declaration in children.items():
+        if key in fields:
+            lookups[key] = declaration
+            field = fields[key]
+            field["description"] = (
+                "Look up with separate Owner and Repository fields. "
+                + field.get("description", "")
+            ).strip()
+    schema["lookups"] = lookups
+
+
 def generated():
     spec = load()
     rows = inventory(spec)
@@ -308,6 +348,7 @@ def generated():
             actions = [row for row in rows.values() if row.get("kind") == kind]
             schema = controls.form(actions, routes)
             title = "Forgejo · " + actions[0]["group"]
+        add_lookups(schema)
         encoded = json.dumps(schema, separators=(",", ":"), ensure_ascii=False)
         if len(encoded.encode()) > 32768:
             raise ValueError(f"Oversize form: {kind}")
@@ -327,6 +368,7 @@ def generated():
             requirements.append("batch")
         if any("dependsOn" in f for f in schema["fields"]):
             requirements.append("dependent-choices")
+        requirements.extend("choices:" + key for key in schema.get("lookups", {}))
         registry.append(
             f'    ("{kind}", "{title}", "{mode}", include_str!("{group}.json")),'
         )

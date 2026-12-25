@@ -8,15 +8,15 @@ protocol = "0.3.0"
 
 [execution."forgejo.repository"]
 automatic_retry = false
-requires = ["expressions", "http", "binary-download", "download-envelope", "dependent-choices"]
+requires = ["expressions", "http", "binary-download", "download-envelope", "dependent-choices", "choices:repo", "choices:owner", "choices:repository", "choices:ref", "choices:labels", "choices:labelId", "choices:releaseId"]
 
 [execution."forgejo.comments"]
 automatic_retry = false
-requires = ["expressions", "http", "batch"]
+requires = ["expressions", "http", "batch", "choices:repo", "choices:owner", "choices:repository"]
 
 [execution."forgejo.access"]
 automatic_retry = false
-requires = ["expressions", "http", "dependent-choices"]
+requires = ["expressions", "http", "dependent-choices", "choices:repo", "choices:owner", "choices:repository"]
 
 [execution."forgejo.accounts"]
 automatic_retry = false
@@ -24,31 +24,31 @@ requires = ["expressions", "http"]
 
 [execution."forgejo.actions"]
 automatic_retry = false
-requires = ["expressions", "http"]
+requires = ["expressions", "http", "choices:repo", "choices:owner", "choices:repository"]
 
 [execution."forgejo.activity"]
 automatic_retry = false
-requires = ["expressions", "http", "dependent-choices"]
+requires = ["expressions", "http", "dependent-choices", "choices:repo", "choices:owner", "choices:repository"]
 
 [execution."forgejo.admin"]
 automatic_retry = false
-requires = ["expressions", "http"]
+requires = ["expressions", "http", "choices:repo", "choices:owner", "choices:repository"]
 
 [execution."forgejo.branches"]
 automatic_retry = false
-requires = ["expressions", "http", "dependent-choices"]
+requires = ["expressions", "http", "dependent-choices", "choices:repo", "choices:owner", "choices:repository", "choices:pathBranch"]
 
 [execution."forgejo.commits"]
 automatic_retry = false
-requires = ["expressions", "http"]
+requires = ["expressions", "http", "choices:repo", "choices:owner", "choices:repository"]
 
 [execution."forgejo.discussion"]
 automatic_retry = false
-requires = ["expressions", "http", "dependent-choices"]
+requires = ["expressions", "http", "dependent-choices", "choices:repo", "choices:owner", "choices:repository"]
 
 [execution."forgejo.downloads"]
 automatic_retry = false
-requires = ["expressions", "http", "binary-download", "download-envelope"]
+requires = ["expressions", "http", "binary-download", "download-envelope", "choices:repo", "choices:owner", "choices:repository"]
 
 [execution."forgejo.federation"]
 automatic_retry = false
@@ -56,7 +56,7 @@ requires = ["expressions", "http", "batch"]
 
 [execution."forgejo.files"]
 automatic_retry = false
-requires = ["expressions", "http", "batch"]
+requires = ["expressions", "http", "batch", "choices:repo", "choices:owner", "choices:repository"]
 
 [execution."forgejo.identity"]
 automatic_retry = false
@@ -68,7 +68,7 @@ requires = ["expressions", "http", "batch", "dependent-choices"]
 
 [execution."forgejo.issues"]
 automatic_retry = false
-requires = ["expressions", "http", "dependent-choices"]
+requires = ["expressions", "http", "dependent-choices", "choices:repo", "choices:owner", "choices:repository"]
 
 [execution."forgejo.members"]
 automatic_retry = false
@@ -76,7 +76,7 @@ requires = ["expressions", "http", "dependent-choices"]
 
 [execution."forgejo.notifications"]
 automatic_retry = false
-requires = ["expressions", "http"]
+requires = ["expressions", "http", "choices:repo", "choices:owner", "choices:repository"]
 
 [execution."forgejo.organizations"]
 automatic_retry = false
@@ -92,23 +92,23 @@ requires = ["expressions", "http", "dependent-choices"]
 
 [execution."forgejo.planning"]
 automatic_retry = false
-requires = ["expressions", "http", "dependent-choices"]
+requires = ["expressions", "http", "dependent-choices", "choices:repo", "choices:owner", "choices:repository"]
 
 [execution."forgejo.profile"]
 automatic_retry = false
-requires = ["expressions", "http", "dependent-choices"]
+requires = ["expressions", "http", "dependent-choices", "choices:repo", "choices:owner", "choices:repository"]
 
 [execution."forgejo.projects"]
 automatic_retry = false
-requires = ["expressions", "http"]
+requires = ["expressions", "http", "choices:repo", "choices:owner", "choices:repository"]
 
 [execution."forgejo.protection"]
 automatic_retry = false
-requires = ["expressions", "http", "batch"]
+requires = ["expressions", "http", "batch", "choices:repo", "choices:owner", "choices:repository"]
 
 [execution."forgejo.pulls"]
 automatic_retry = false
-requires = ["expressions", "http"]
+requires = ["expressions", "http", "choices:repo", "choices:owner", "choices:repository"]
 
 [execution."forgejo.quotas"]
 automatic_retry = false
@@ -116,35 +116,35 @@ requires = ["expressions", "http", "batch"]
 
 [execution."forgejo.releases"]
 automatic_retry = false
-requires = ["expressions", "http", "dependent-choices"]
+requires = ["expressions", "http", "dependent-choices", "choices:repo", "choices:owner", "choices:repository"]
 
 [execution."forgejo.reviews"]
 automatic_retry = false
-requires = ["expressions", "http", "dependent-choices"]
+requires = ["expressions", "http", "dependent-choices", "choices:repo", "choices:owner", "choices:repository"]
 
 [execution."forgejo.runners"]
 automatic_retry = false
-requires = ["expressions", "http", "dependent-choices"]
+requires = ["expressions", "http", "dependent-choices", "choices:repo", "choices:owner", "choices:repository"]
 
 [execution."forgejo.teams"]
 automatic_retry = false
-requires = ["expressions", "http"]
+requires = ["expressions", "http", "choices:repo", "choices:owner", "choices:repository"]
 
 [execution."forgejo.time"]
 automatic_retry = false
-requires = ["expressions", "http"]
+requires = ["expressions", "http", "choices:repo", "choices:owner", "choices:repository"]
 
 [execution."forgejo.uploads"]
 automatic_retry = false
-requires = ["expressions", "http", "binary-upload", "binary-upload-form-data", "binary-upload-raw", "dependent-choices"]
+requires = ["expressions", "http", "binary-upload", "binary-upload-form-data", "binary-upload-raw", "dependent-choices", "choices:repo", "choices:owner", "choices:repository"]
 
 [execution."forgejo.variables"]
 automatic_retry = false
-requires = ["expressions", "http", "dependent-choices"]
+requires = ["expressions", "http", "dependent-choices", "choices:repo", "choices:owner", "choices:repository"]
 
 [execution."forgejo.wiki"]
 automatic_retry = false
-requires = ["expressions", "http"]
+requires = ["expressions", "http", "choices:repo", "choices:owner", "choices:repository"]
 
 [[credential_types]]
 id = "connection"

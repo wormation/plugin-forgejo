@@ -36,6 +36,10 @@ Press Enter in the terminal to stop the session and delete the test data.
 4. List the files attached to the latest release. Download a repository
    file from a branch with a slash in its name.
 
+Try **Look up** for `team/tools` in combined mode. In separate mode pick
+`team`, `tools`, then `Review` or `feature/a`. Verify the value after saving
+and reopening. Repeat with manual values and the field grant disabled.
+
 Ask the participant to predict how many times the next node will run before
 enabling a write. Try both the sidebar and expanded view. Change resource,
 switch repository input modes, save, reopen, then repeat using the keyboard.
