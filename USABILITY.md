@@ -25,7 +25,10 @@ label `Review`, file `src/guide.md` and branch
 they never reach Forgejo. Use State = Closed for the empty case. The synthetic
 responses support the tasks below; they do not model general Forgejo state.
 Press Enter in the terminal to stop the session and delete the test data.
-`--check` exercises startup and a simulated read and write, then exits.
+`--check` exercises startup, filtering and simulated comments, then exits.
+For the facilitator: three issues are open, two have the Review label and
+none are closed. Only one of the two workflow runs failed. Keep these counts
+private until the participant has predicted the downstream writes.
 
 For the live picker task, stop the simulation and use the same bundle:
 
