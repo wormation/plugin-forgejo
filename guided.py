@@ -357,6 +357,17 @@ def add_lookups(schema, group):
     }
     if group in ids:
         children["pathId"] = ids[group]
+    if group == "reviews":
+        fields["pathId"]["label"] = "Review ID"
+        fields["pathComment"]["label"] = "Review comment ID"
+        # Forgejo returns all comments for this review without page parameters.
+        children["pathComment"] = {
+            "path": "/api/v1" + project + "pulls/{pathIndex}/reviews/{pathId}/comments",
+            "items": "",
+            "label": ["/path"],
+            "detail": "/id",
+            "value": "/id",
+        }
     if group == "admin":
         children["pathRunnerId"] = route(
             "/admin/actions/runners", "/name", "/id", detail="/id"

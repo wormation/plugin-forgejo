@@ -15,6 +15,35 @@ ROOT = "/forge/api/v1"
 PROJECT = ROOT + "/repos/team/tools"
 
 
+def mcp(call, token, tool, args):
+    body = {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "tools/call",
+        "params": {"name": tool, "arguments": args},
+    }
+    request = urllib.request.Request(
+        call.url + "/mcp",
+        json.dumps(body).encode(),
+        {
+            "Authorization": "Bearer " + token,
+            "Content-Type": "application/json",
+            "Accept": "application/json, text/event-stream",
+            "MCP-Protocol-Version": "2025-06-18",
+        },
+    )
+    with urllib.request.urlopen(request, timeout=15) as response:
+        data = response.read().decode()
+    if not data.startswith("{"):
+        data = next(
+            line[5:]
+            for line in data.splitlines()
+            if line.startswith("data:") and "result" in line
+        )
+    assert "Private text" not in data and TOKEN not in data
+    return json.loads(data)["result"]["structuredContent"]
+
+
 def describe(call, kinds, connection):
     token = call(
         "AuthService/IssueApiToken",
@@ -32,36 +61,12 @@ def describe(call, kinds, connection):
         }
         kind = kinds[next(iter(subset.values()))["kind"]]
         args = {"type": kind, "config": {"resource": resource}}
-        body = {
-            "jsonrpc": "2.0",
-            "id": 1,
-            "method": "tools/call",
-            "params": {"name": "describe_node_type", "arguments": args},
-        }
         # Since Wormation 0.66 descriptors can span several MCP responses.
         entries = []
         credentials = []
         seen = set()
         while True:
-            req = urllib.request.Request(
-                call.url + "/mcp",
-                json.dumps(body).encode(),
-                {
-                    "Authorization": "Bearer " + token,
-                    "Content-Type": "application/json",
-                    "Accept": "application/json, text/event-stream",
-                    "MCP-Protocol-Version": "2025-06-18",
-                },
-            )
-            with urllib.request.urlopen(req, timeout=10) as response:
-                data = response.read().decode()
-            if not data.startswith("{"):
-                data = next(
-                    line[5:]
-                    for line in data.splitlines()
-                    if line.startswith("data:") and "result" in line
-                )
-            info = json.loads(data)["result"]["structuredContent"]
+            info = mcp(call, token, "describe_node_type", args)
             assert not info.get("changed")
             credentials.extend(info.get("credentials", []))
             chunk = info.get("configSchema", {}).get("fields", [])
@@ -138,6 +143,38 @@ def check_lookups(call, kinds, credential, activation, calls, flow):
         grants = [g for g in activation["operations"] if g["operation"] != operation]
         call("PluginService/SetPluginActivation", **dict(activation, operations=grants))
 
+    review = dict(parents, pathIndex="37", pathId="42")
+    reviews = kinds["forgejo.reviews"]
+    expected = [{"label": "src/guide.md", "value": "73", "detail": "73"}]
+    assert lookup("pathComment", node=reviews, parents=review)["choices"] == expected
+    token = call(
+        "AuthService/IssueApiToken",
+        name="Review picker",
+        scopes=["flows:write", "credentials:read"],
+    )["token"]
+    calls.clear()
+    result = mcp(
+        call,
+        token,
+        "lookup_plugin_choices",
+        {
+            "kind": reviews,
+            "field": "pathComment",
+            "parents": review,
+            "credential_id": credential,
+            "flow_id": flow,
+        },
+    )
+    assert result["choices"] == expected and len(calls) == 1
+    lookup(
+        "pathComment",
+        node=reviews,
+        parents=dict(parents, pathIndex="37"),
+        denied="literal",
+    )
+    withhold("choices:pathComment")
+    lookup("pathComment", node=reviews, parents=review, denied="approval")
+    call("PluginService/SetPluginActivation", **activation)
     withhold("choices:repo")
     lookup("repo", denied="approval")
     call("PluginService/SetPluginActivation", **activation)
@@ -337,6 +374,9 @@ def check(api, args, save, run):
         calls.append((method, path, query, body))
         if mode == "lookups":
             assert method == "GET" and not raw
+            if path == PROJECT + "/pulls/37/reviews/42/comments":
+                assert not query
+                return 200, [{"id": 73, "path": "src/guide.md", "body": "Private text"}]
             page = dict(query)["page"]
             assert query[-2:] == [("page", page), ("limit", "25")]
             if path == ROOT + "/repos/search":

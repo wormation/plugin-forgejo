@@ -233,7 +233,7 @@ def help_text(schema, group):
         "pathDiffType": "Use diff or patch without a leading dot.",
         "pathSha": "Full Git object SHA from the corresponding commit, tree or blob.",
         "pathIndex": "Repository number, e.g. 42 for #42. Map {{ $json.number }}, not the database ID.",
-        "pathComment": "Map {{ $json.id }} from List pull review comments for the selected review.",
+        "pathComment": "Choose a file path and comment ID within the selected review, or map {{ $json.id }} from List pull review comments.",
         "pathIdentifier": "Label ID or name on this issue.",
         "pathRunnerId": "Use the runner ID from the same registration scope as this action.",
         "pathPosition": "Position of the issue in the pinned list.",

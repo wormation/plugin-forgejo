@@ -121,6 +121,7 @@ class Contract(unittest.TestCase):
                 "pathArtifactId",
                 "pathIdentifier",
                 "pathAttachmentId",
+                "pathComment",
                 "filterKeyId",
                 "filterUid",
                 "pathTask",
@@ -192,7 +193,15 @@ class Contract(unittest.TestCase):
                         prefix = binding["path"].rsplit("/", 1)[0]
                         if kind == "forgejo.uploads":
                             prefix = binding["path"].rsplit("/", 2)[0]
-                        self.assertEqual(path, prefix)
+                    self.assertEqual(path, prefix)
+                if key == "pathComment":
+                    self.assertEqual(kind, "forgejo.reviews")
+                    self.assertEqual(
+                        path, self.routes["repoGetPullReviewComments"]["path"]
+                    )
+                    self.assertEqual(route["label"], ["/path"])
+                    self.assertEqual(route["detail"], "/id")
+                    self.assertEqual(route["value"], "/id")
                 params = self.source["GET", path].get("parameters", [])
                 self.assertIn(
                     self.source["GET", path]["operationId"],

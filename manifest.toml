@@ -120,7 +120,7 @@ requires = ["expressions", "http", "dependent-choices", "choices:repo", "choices
 
 [execution."forgejo.reviews"]
 automatic_retry = false
-requires = ["expressions", "http", "dependent-choices", "choices:repo", "choices:owner", "choices:repository", "choices:pathIndex", "choices:pathId"]
+requires = ["expressions", "http", "dependent-choices", "choices:repo", "choices:owner", "choices:repository", "choices:pathIndex", "choices:pathId", "choices:pathComment"]
 
 [execution."forgejo.runners"]
 automatic_retry = false
