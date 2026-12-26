@@ -4,7 +4,7 @@
 
 Forgejo 3.0.0 maps **454 operations across 35 node types** with a single
 plugin-defined access token connection. Upgrade the server, editor and all
-workers to **Wormation 0.67.0 or later** for operation-specific lookups. The
+workers to **Wormation 0.68.0 or later** before installing this version. The
 [operation index](OPERATIONS.md) lists each selector, filter and result
 and explains why 58 of the [512 inventoried operations](PROVENANCE.md)
 are unavailable. **Upgrading from v2?** [Remove personal SSH key creation
@@ -63,6 +63,7 @@ draft. Opening a node or running a workflow makes no lookup requests.
 | Pull request label | `choices:labelId` | `/repos/{owner}/{repository}/labels` | Decimal ID |
 | Release attachments | `choices:releaseId` | `/repos/{owner}/{repository}/releases` | Decimal ID selected by tag |
 | Pull request or review | `choices:number` or `choices:pathIndex` | `/repos/{owner}/{repository}/pulls` | Pull request number by title |
+| Review comment | `choices:pathComment` | `/repos/{owner}/{repository}/pulls/{pathIndex}/reviews/{pathId}/comments` | Select the file path and decimal comment ID. The picker omits comment text. |
 | Comments and issue threads | `choices:number` or `choices:pathIndex` | `/repos/{owner}/{repository}/issues` | Issue or pull request number by title |
 | User ID filter | `choices:filterUid` | `/users/search` | Numeric account ID by login |
 | Administrator cron task | `choices:pathTask` | `/admin/cron` | Task name; review the target instance before running |
@@ -94,18 +95,18 @@ leaves milestone access disabled until `choices:planningMilestone` is granted.
 
 Enter IDs for hooks and token revocation manually;
 those lists can contain private data. Never copy a token into an ID field.
-For a review comment, map the ID from List pull review comments. Its list
-needs four parents (owner, repository, pull request and review); the host
-accepts three. Find authentication source IDs in site administration.
+For a review comment, choose the owner and repository separately, then
+choose the pull request number and review ID. Use **Look up Review comment ID**
+or map `{{ $json.id }}` from List pull review comments. Forgejo returns this
+list in one response. Find authentication source IDs in site administration.
 Enter arrays of label or team IDs as JSON, e.g. `[4,7]`.
 
 Use **Owner/Repository** to search across repositories. For dependent
 lookups, choose **Owner and repository**, then set literal values for
 both fields. For example, choose `team`, then `tools`, then look up
 `feature/a` under **Code → Download repository file**. Review dependent
-values after changing the connection, operation or repository. In Wormation
-0.67.0, closing and reopening the inspector can leave a previous selection
-in place. Recheck the ID before enabling a write. You can always type
+values after changing the connection, operation or repository. After reloading
+a saved draft, recheck the ID before enabling a write. You can always type
 or map values, including tags and commit hashes, without lookup grants.
 
 Paged lookups request 25 results. Owner, user ID, repository and release searches
@@ -202,10 +203,10 @@ to roll back and avoid replaying writes.
 
 ### Reproduce locally
 
-The standalone build uses SDK 0.7.0 with `guest-v3` and `forms`.
+The standalone build uses SDK 0.8.0 with `guest-v3` and `forms`.
 `check_sdk.py` verifies the same sources against the packaged SDK in
-a temporary directory. Supply the matching 0.7.0 `release.json` and
-`wormation-plugin-sdk-0.7.0.crate` in the distribution directory.
+a temporary directory. Supply the matching 0.8.0 `release.json` and
+`wormation-plugin-sdk-0.8.0.crate` in the distribution directory.
 
 ```sh
 python3 -B catalog.py --check
@@ -240,7 +241,7 @@ the other mappings against the pinned API and records their IDs and the
 bundle digest in `target/expanded-results.json`. `--expanded-only` runs
 that second suite in isolation. See [the usability test script](USABILITY.md).
 
-For the live candidate check, use the [catalog bench](https://github.com/wormation/plugin-catalog/tree/main/bench)
+For the live candidate check, use the [Forgejo test bench](bench/README.md)
 with this checkout, the freshly packed bundle and the published v2.0.0 bundle.
 The matrix compares installed selectors with `src/routes.json` and requires
 one successful service result per operation. The installed loopback check

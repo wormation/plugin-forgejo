@@ -25,4 +25,4 @@ jobs:
       contents: read
   release:
     needs: installed
-    uses: wormation/plugin-release-action/.github/workflows/release.yml@435994cffb76a0b301b69980d0a38d330279679f # v1.16.0
+    uses: wormation/plugin-release-action/.github/workflows/release.yml@d1ae6059f10ea08b91a55dbc2f27c4ee709c9b37 # v1.17.0

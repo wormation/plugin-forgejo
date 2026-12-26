@@ -16,6 +16,8 @@ jobs:
       - run: python3 -B catalog.py --check
       - run: python3 -B guided.py --check
       - run: python3 -B test_contract.py
+        env:
+          REQUIRE_FULL_CATALOG: '1'
       - run: python3 -B tests/test_forgejo.py
       - run: bash -n bench/check-forgejo.sh
       - run: bash -n bench/setup.sh
@@ -24,11 +26,11 @@ jobs:
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked
       - id: build
-        uses: wormation/plugin-release-action@435994cffb76a0b301b69980d0a38d330279679f # v1.16.0
+        uses: wormation/plugin-release-action@d1ae6059f10ea08b91a55dbc2f27c4ee709c9b37 # v1.17.0
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           repository: wormation/wormation
-          ref: 61da8e79b6a5408a86eb597039c9953e4f25f803 # v0.67.0
+          ref: 198108a62a7df7bcff88413eaff82531ab71e090 # v0.68.0
           path: core
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
