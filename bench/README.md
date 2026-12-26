@@ -61,7 +61,9 @@ original pin, reviews and executes the upgrade, then restores and runs v2.
 against `src/routes.json`. It records one row per operation and checks choices
 for short-lived records before deleting them. For the pending review it
 checks the exact file path and decimal comment ID as the reviewer, with
-no comment body in the result. `forgejo_limits.py` measures the worker's
+no comment body in the result. For the running stopwatch, direct reads
+before and after the node bound its elapsed seconds. The issue, repository
+and start time must match both reads. `forgejo_limits.py` measures the worker's
 cumulative cgroup peak after each transfer or paged read. `forgejo_checks.py`
 exercises the old draft, connection, failures, field grants and five imported
 examples. It respects the host's lookup rate limit, requires a nonempty result

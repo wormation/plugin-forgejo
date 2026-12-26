@@ -106,6 +106,27 @@ class Coverage(unittest.TestCase):
                 )
             self.assertEqual(report.call_count, 3)
 
+    def test_stopwatch_time_can_advance_between_direct_reads(self):
+        before = {"issue_index": 1, "created": "start", "seconds": 0, "duration": ""}
+        after = dict(before, seconds=5, duration="5 seconds")
+        middle = dict(before, seconds=3, duration="3 seconds")
+        for actual in before, middle, after:
+            forgejo.check_stopwatch(before, actual, after)
+        for actual in (
+            dict(middle, issue_index=2),
+            dict(middle, created="another start"),
+            dict(middle, seconds=6),
+            dict(middle, seconds=True),
+            dict(middle, duration=""),
+            dict(after, duration="4 seconds"),
+        ):
+            with self.assertRaises(ValueError):
+                forgejo.check_stopwatch(before, actual, after)
+        with self.assertRaises(ValueError):
+            forgejo.check_stopwatch(middle, before, after)
+        with self.assertRaises(ValueError):
+            forgejo.check_stopwatch(before, middle, dict(after, issue_index=2))
+
     def test_inventory(self):
         methods = [
             method for method, count in forgejo.METHODS.items() for _ in range(count)

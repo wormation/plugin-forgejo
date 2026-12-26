@@ -450,6 +450,27 @@ def actor(suite):
     return "Both instance IDs matched in direct and raw output"
 
 
+def check_stopwatch(before, actual, after):
+    """The one running watch can tick between the two direct reads."""
+    for row in (before, actual, after):
+        require(
+            type(row.get("seconds")) is int
+            and row["seconds"] >= 0
+            and isinstance(row.get("duration"), str)
+            and bool(row["duration"]) == bool(row["seconds"]),
+            "invalid stopwatch time",
+        )
+    require(
+        before["seconds"] <= actual["seconds"] <= after["seconds"],
+        "stopwatch outside direct readings",
+    )
+    elapsed = {"seconds": actual["seconds"], "duration": actual["duration"]}
+    for reference in (before, after):
+        require(actual == {**reference, **elapsed}, "stopwatch identity differs")
+        if actual["seconds"] == reference["seconds"]:
+            require(actual["duration"] == reference["duration"], "wrong duration")
+
+
 def compare_read(suite, op, key, path, config):
     route = suite.routes[op]
     status, body = request(API + path, key)
@@ -488,6 +509,11 @@ def compare_read(suite, op, key, path, config):
     ]
     rows = suite.run(op, key, **config)
     require(len(rows) == len(expected), "row count differs")
+    if op == "userGetStopWatches":
+        after = api(path, key)
+        require(len(rows) == 1 and len(after) == 1, "expected one running stopwatch")
+        check_stopwatch(expected[0], rows[0], after[0])
+        return "HTTP 200, same stopwatch and elapsed time within direct readings"
     for actual, wanted in zip(rows, expected, strict=True):
         # Timestamps and counters may advance between the two reads.
         identity = set(wanted) & {
