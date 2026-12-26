@@ -40,7 +40,7 @@ Try **Look up** for `team/tools` in combined mode. In separate mode pick
 `team`, `tools`, then `Review` or `feature/a`. Verify the value after saving
 and reopening. Repeat with manual values and the field grant disabled.
 
-On the real disposable catalog bench, use the pull request titled **Add
+On the [disposable Forgejo bench](bench/README.md), use the pull request titled **Add
 guide**. Its local number is 3 and its database ID is different. Ask the
 participant to choose it by title, save, reopen, and check that the value is
 `3`. Change the repository to `site` and check for the stale choice warning.

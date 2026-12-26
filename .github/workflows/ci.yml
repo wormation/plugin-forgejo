@@ -16,6 +16,10 @@ jobs:
       - run: python3 -B catalog.py --check
       - run: python3 -B guided.py --check
       - run: python3 -B test_contract.py
+      - run: python3 -B tests/test_forgejo.py
+      - run: bash -n bench/check-forgejo.sh
+      - run: bash -n bench/setup.sh
+      - run: docker compose -f bench/compose.yml config --no-interpolate --quiet
       - run: cargo fmt --check
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked
