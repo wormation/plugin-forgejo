@@ -64,6 +64,8 @@ def quotas(s):
     )
     s.read("adminGetQuotaRule", rule, "manage", **r)
     s.read("adminGetQuotaGroup", group, "manage", **g)
+    s.read("adminListQuotaRules", "/admin/quota/rules", "manage")
+    s.read("adminListQuotaGroups", "/admin/quota/groups", "manage")
     s.read("adminListUsersInQuotaGroup", group + "/users", "manage", **g)
     s.write(
         "adminRemoveUserFromQuotaGroup",
@@ -114,6 +116,7 @@ def quotas(s):
         "POST",
         {"name": "discard", "scopes": ["read:user"]},
     )
+    (bench.STATE / "fj-discard").write_text(issued["sha1"])
     s.write(
         "adminDeleteUserAccessToken",
         "/admin/users/carol/tokens",
@@ -168,6 +171,10 @@ def discussions(s):
     ):
         entry = str(api(issue + "/times")[-1]["id"])
         s.pick("time", "pathId", entry, pathIndex="1")
+        s.read("issueTrackedTimes", issue + "/times", **params)
+        s.read("repoTrackedTimes", PROJECT + "/times")
+        s.read("userCurrentTrackedTimes", "/user/times")
+        s.read("userTrackedTimes", PROJECT + "/times/ada", pathUser="ada")
         s.write(
             "issueDeleteTime",
             issue + "/times",
@@ -624,9 +631,11 @@ def identities(s):
                 s.pick("identity", "sshKey", ident)
             if prefix == "admin":
                 s.pick("accounts", "pathId", ident, pathUsername="carol")
+                s.read("userListKeys", "/users/carol/keys", pathUsername="carol")
             elif prefix == "repo":
                 s.pick("access", "filterKeyId", created["key_id"])
                 s.pick("access", "deployKey", ident)
+                s.read("repoListKeys", root)
             if prefix != "admin":
                 s.read(prefix + "GetKey", root + "/" + ident, pathId=ident)
             op = (
@@ -678,6 +687,8 @@ def identities(s):
         ):
             ident = str(api(root)[0]["id"])
             s.pick("identity", "gpgKey", ident)
+            s.read("userCurrentListGPGKeys", root)
+            s.read("userListGPGKeys", "/users/ada/gpg_keys", pathUsername="ada")
             s.read("userCurrentGetGPGKey", root + "/" + ident, pathId=ident)
             s.write(
                 "userCurrentDeleteGPGKey",
@@ -695,8 +706,13 @@ def cleanup_cases(s):
         ("Org", "/orgs/team", {"pathOrg": "team"}),
     ):
         path = root + "/actions/secrets"
-        api(path + "/BENCH", "account", "PUT", {"data": secrets.token_urlsafe(24)})
-        require(any(i["name"] == "BENCH" for i in api(path)), "secret not seeded")
+        secret = secrets.token_urlsafe(24)
+        (bench.STATE / ("fj-secret-" + scope)).write_text(secret)
+        api(path + "/BENCH", "account", "PUT", {"data": secret})
+        metadata = api(path)
+        require(any(i["name"] == "BENCH" for i in metadata), "secret not seeded")
+        require(secret not in json.dumps(metadata), "secret value in list")
+        s.read(scope.lower() + "ListActionsSecrets", path, **params)
         s.write(
             "delete" + scope + "Secret",
             path,
@@ -764,6 +780,8 @@ def cleanup_cases(s):
         },
     )
     ident = str(app["id"])
+    require(app.get("client_secret"), "missing OAuth fixture secret")
+    (bench.STATE / "fj-oauth").write_text(app["client_secret"])
     require(
         not api(apps + "/" + ident).get("client_secret"),
         "unexpected secret in application read",
@@ -773,6 +791,7 @@ def cleanup_cases(s):
         "unexpected OAuth secret in list",
     )
     s.pick("identity", "oauthApp", ident)
+    s.read("userGetOAuth2Applications", apps)
     s.read("userGetOAuth2Application", apps + "/" + ident, pathId=ident)
     s.write(
         "userDeleteOAuth2Application",
@@ -1122,6 +1141,8 @@ def notifications(s):
         if selector == "notifyReadThread":
             args["pathId"] = ident
             s.pick("notifications", "pathId", ident)
+            s.read("notifyGetList", "/notifications")
+            s.read("notifyGetRepoList", PROJECT + "/notifications")
             s.read("notifyGetThread", path, **args)
         s.write(
             selector,
@@ -1293,6 +1314,8 @@ def attachments(s, values):
         ):
             continue
         ident = str(next(i["id"] for i in api(path) if i["name"] == "guide.txt"))
+        options = {"releaseId": args["pathId"]} if prefix == "repo" else args
+        s.read(prefix + "List" + suffix + "s", path, **options)
         if prefix == "issue":
             s.pick(
                 "discussion" if "comments" in root else "issues",

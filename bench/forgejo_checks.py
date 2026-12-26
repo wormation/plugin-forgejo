@@ -170,7 +170,7 @@ def scan():
         safe_error(data)
     for service in ("server", "worker", "forgejo", "legacy", "peer", "proxy"):
         safe_error(bench.compose("logs", "--no-color", service))
-    print("No Forgejo access tokens found in service logs, run data or evidence")
+    print("No fixture tokens or secrets found in service logs, run data or evidence")
 
 
 def finalize(bundle):
@@ -337,6 +337,7 @@ def examples(s, source):
             api(path, "account", "DELETE")
     # Create one failed run for the issue example without evaluating any shell step.
     runner = api(PROJECT + "/actions/runners", "account", "POST", {"name": "examples"})
+    (bench.STATE / "fj-runner-examples").write_text(runner["token"])
     auth = {
         "X-Runner-UUID": runner["uuid"],
         "X-Runner-Token": runner["token"],

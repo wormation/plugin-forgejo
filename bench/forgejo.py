@@ -780,6 +780,7 @@ def prepare_cases(suite, values):
         runner = api(
             root + "/actions/runners", key, "POST", {"name": "local-" + scope.lower()}
         )
+        (bench.STATE / ("fj-runner-" + scope)).write_text(runner["token"])
         headers = {
             "X-Runner-UUID": runner["uuid"],
             "X-Runner-Token": runner["token"],
