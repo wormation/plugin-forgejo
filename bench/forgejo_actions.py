@@ -1,6 +1,7 @@
 """Use the disposable runner protocol to provide a real failed job, log and artifact.
 
-No commands from a workflow are executed. Runner and job tokens stay in memory.
+No commands from a workflow are executed. The private bench state holds
+runner and job tokens for the final leak check until teardown.
 """
 
 import base64
@@ -34,6 +35,7 @@ def fixture(s, headers, run_id, job_id):
     def fail(artifact=False):
         task = bench.wait(lambda: rpc("FetchTask", {}).get("task"), seconds=15)
         require(str(task["context"]["run_id"]) == str(run_id), "wrong run")
+        (bench.STATE / f"fj-job-{int(task['id'])}").write_text(task["context"]["token"])
         instant = datetime.now(UTC).isoformat()
         if artifact:
             auth = {"Authorization": "Bearer " + task["context"]["token"]}
@@ -108,6 +110,8 @@ def fixture(s, headers, run_id, job_id):
     args = {"pathArtifactId": str(artifact["id"])}
     for kind in ("actions", "downloads"):
         s.pick(kind, "pathArtifactId", artifact["id"])
+    s.read("ListActionArtifacts", root + "/artifacts")
+    s.read("ListActionRunArtifacts", runs + "/artifacts", **run)
     s.read("GetActionArtifact", path, **args)
     s.read("DownloadActionArtifact", path + "/zip", **args)
     # A rerun removes the previous attempt's artifacts.

@@ -66,9 +66,10 @@ cumulative cgroup peak after each transfer or paged read. `forgejo_checks.py`
 exercises the old draft, connection, failures, field grants and five imported
 examples. It respects the host's lookup rate limit, requires a nonempty result
 for each grant, and scans run data, logs and JSON evidence for the fixture
-access tokens, runner tokens, Actions secret values and OAuth client secret.
+access tokens, runner and job tokens, Actions secret values and OAuth client secret.
 The suite lists secret metadata and OAuth applications before deleting their
-fixtures. Only the setup client handles issued secrets. `forgejo_ui.py` checks the pull request picker, a change of
+fixtures. Only the setup client handles issued secrets. `forgejo_ui.py`
+checks the pull request picker, a change of
 repository and the scoped label picker after closing and reopening the inspector.
 It also selects the review comment in both inspectors and checks the saved
 ID after reloading the draft. From an empty canvas it selects Forgejo 3.0.0

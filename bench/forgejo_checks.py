@@ -362,6 +362,7 @@ def examples(s, source):
         {"ref": "main"},
     )
     task = bench.wait(lambda: rpc("FetchTask", {}).get("task"), seconds=15)
+    (bench.STATE / "fj-job-examples").write_text(task["context"]["token"])
     rpc("UpdateTask", {"state": {"id": task["id"], "result": "RESULT_FAILURE"}})
     bench.wait(
         lambda: api(PROJECT + "/actions/runs?status=failure")["workflow_runs"],

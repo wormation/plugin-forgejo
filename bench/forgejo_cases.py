@@ -149,7 +149,10 @@ def discussions(s):
             ),
             action + " repository subscription",
         )
-    for suffix, route in (("Blocking", "blocks"), ("Dependencies", "dependencies")):
+    for suffix, route, listing in (
+        ("Blocking", "blocks", "issueListBlocks"),
+        ("Dependencies", "dependencies", "issueListIssueDependencies"),
+    ):
         for action in ("Create", "Remove"):
             s.write(
                 "issue" + action + "Issue" + suffix,
@@ -161,6 +164,8 @@ def discussions(s):
                 payload={"owner": "team", "repo": "tools", "index": 2},
                 **params,
             )
+            if action == "Create":
+                s.read(listing, issue + "/" + route, **params)
     if s.write(
         "issueAddTime",
         issue + "/times",
@@ -191,6 +196,7 @@ def discussions(s):
         "running stopwatch",
         **params,
     )
+    s.read("userGetStopWatches", watches)
     s.write(
         "issueStopStopWatch", watches, lambda x: not x, "stopped stopwatch", **params
     )
@@ -394,6 +400,8 @@ def accounts(s):
                 pathUsername="carol",
                 **options,
             )
+            if action == "Block":
+                s.read(prefix + "ListBlockedUsers", path + "/list_blocked", **options)
 
     def present(rows):
         return any(x["email"] == "second@example.org" for x in rows)
@@ -818,6 +826,7 @@ def administration(s):
         )
     unadopted = "/admin/unadopted"
     require(len(api(unadopted, "manage")) == 2, "repositories not found on disk")
+    s.read("adminUnadoptedList", unadopted, "manage")
     s.write(
         "adminAdoptRepository",
         "/repos/ada/adopt",
@@ -897,6 +906,7 @@ def forks(s):
     ):
         return
     fork = {"owner": "ada", "repository": "fork"}
+    s.read("listForks", "/repos/team/site/forks", repository="site")
     for action in ("Default", "Branch"):
         api(
             "/repos/team/site/contents/" + action + ".txt",

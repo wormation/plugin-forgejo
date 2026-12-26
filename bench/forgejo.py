@@ -510,12 +510,15 @@ def compare_read(suite, op, key, path, config):
 
 
 def reads(suite, fixtures):
+    # These reads need the records created during the final write checks.
+    deferred = {
+        "repoGetCommitPullRequest",
+        "issueGetLabels",
+        "issueGetIssueReactions",
+        "issueGetCommentReactions",
+    }
     for op, r in suite.routes.items():
-        if (
-            r["method"] != "GET"
-            or op in suite.results
-            or op == "repoGetCommitPullRequest"
-        ):
+        if r["method"] != "GET" or op in suite.results or op in deferred:
             continue
         group = r["kind"].split(".")[1]
         key = "manage" if r["path"].startswith("/admin/") else "account"
@@ -674,6 +677,8 @@ def prepare_cases(suite, values):
         "follow",
         pathUsername="bea",
     )
+    suite.read("userListFollowers", "/users/bea/followers", pathUsername="bea")
+    suite.read("userCurrentListFollowers", "/user/followers", "reviewer")
     write(
         suite,
         "repoAddCollaborator",
@@ -724,6 +729,9 @@ def prepare_cases(suite, values):
         "commit status",
         pathSha=sha,
         payload={"context": "bench", "state": "success", "description": "Passed"},
+    )
+    suite.read(
+        "repoListStatusesByRef", PROJECT + "/commits/main/statuses", pathRef="main"
     )
     write(
         suite,
@@ -1041,6 +1049,8 @@ def finish_cases(suite, values):
             pathIndex="1",
             **args,
         )
+        if op == "issueAddLabel":
+            suite.read("issueGetLabels", path + "/labels", pathIndex="1")
     for target, root, params in [
         ("Issue", path, {"pathIndex": "1"}),
         (
@@ -1061,6 +1071,10 @@ def finish_cases(suite, values):
                 payload={"content": "+1"},
                 **params,
             )
+            if action == "Post":
+                suite.read(
+                    "issueGet" + target + "Reactions", root + "/reactions", **params
+                )
     for suffix in ("", "Deprecated"):
         comment = str(api(path + "/comments")[0]["id"])
         params = {"pathId": comment}
