@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "bench"))
 import forgejo
-from forgejo_checks import finalize
+from forgejo_checks import error_message, finalize
 from forgejo_forms import combinations
 
 
@@ -150,6 +150,12 @@ class Coverage(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "^credential leaked in error$"):
                     forgejo.safe_error("bad token: private-test-value")
                 self.assertEqual(forgejo.safe_error("HTTP 403"), "HTTP 403")
+                message = "Forgejo HTTP 401. Reconnect the Forgejo account."
+                self.assertEqual(error_message(401, "run detail: " + message), message)
+                with self.assertRaisesRegex(ValueError, "missing recovery guidance"):
+                    error_message(401, "HTTP 401")
+                with self.assertRaisesRegex(ValueError, "credential leaked"):
+                    error_message(401, message + " private-test-value")
 
     def test_final_scan_binds_browser_and_matrix_to_one_bundle(self):
         with (

@@ -13,6 +13,14 @@ from forgejo import PROJECT, Suite, api, binary_digest, request, require, safe_e
 import bench
 
 BASELINE = "0829b22765abef94463e2a6a23b47e6a2d3d023239ff39c8614bfbc6dd0916a1"
+REMEDIES = {
+    401: "Reconnect the Forgejo account",
+    403: "Check the account scopes and repository permissions",
+    404: "Check the identifier, access and enabled features",
+    422: "Check the fields and their formats",
+    429: "Wait for the rate limit to reset",
+    503: "Check Forgejo and verify any write before retrying",
+}
 
 
 def baseline(previous):
@@ -73,6 +81,13 @@ def upgrade(s):
     print("v2.0.0 draft ran before upgrade, after review and after restore")
 
 
+def error_message(code, err):
+    """Keep the exact public message, excluding run details and response bodies."""
+    message = f"Forgejo HTTP {code}. {REMEDIES[code]}."
+    require(message in safe_error(err), f"missing recovery guidance for HTTP {code}")
+    return message
+
+
 def errors(s):
     require(
         bench.test_credential(s.creds["work"])["job"]["status"] == "succeeded",
@@ -89,6 +104,7 @@ def errors(s):
             origin="https://" + host + ".bench.test",
             token=token,
         )
+    messages = {}
     for code, key, op, options in (
         (401, "401", "userGetCurrent", {}),
         (403, "read", "createIssue", {"title": "Denied"}),
@@ -97,10 +113,8 @@ def errors(s):
         (503, "503", "userGetCurrent", {}),
     ):
         status, rows, err = bench.run(*s.config(op, key, **options))
-        require(
-            status == "failed" and not rows and f"HTTP {code}" in safe_error(err),
-            f"expected HTTP {code}",
-        )
+        require(status == "failed" and not rows, f"expected HTTP {code}")
+        messages[code] = error_message(code, err)
     # Default issue attachment policy rejects generic binary data. Use the
     # bounded file already checked by the transfer suite as the source.
     flow = bench.call("FlowService/CreateFlow", name="Rejected attachment")["flow"]
@@ -130,11 +144,13 @@ def errors(s):
     require(
         status == "failed"
         and not rows
-        and "HTTP 422" in safe_error(err)
         and all(a["name"] != "rejected.bin" for a in api(PROJECT + "/issues/1/assets")),
         "expected rejected attachment without a stored asset",
     )
+    messages[422] = error_message(422, err)
+    require(messages.keys() == REMEDIES.keys(), "missing error case")
     print("Connection, 401, 403, 404, 422, 429 and 503 passed")
+    return messages
 
 
 def scan():
@@ -440,6 +456,7 @@ def main():
         return
     suite = Suite(args.source, args.bundle)
     checks = {}
+    messages = {}
     for name, run, params in (
         ("upgrade", upgrade, (suite,)),
         ("errors", errors, (suite,)),
@@ -447,7 +464,9 @@ def main():
         ("lookups", lookups, (suite,)),
     ):
         try:
-            run(*params)
+            result = run(*params)
+            if name == "errors":
+                messages = result
             checks[name] = "pass"
         except (
             ValueError,
@@ -466,7 +485,12 @@ def main():
             )
     (bench.STATE / "forgejo-checks.json").write_text(
         json.dumps(
-            {"digest": suite.digest, "service": suite.service, "checks": checks},
+            {
+                "digest": suite.digest,
+                "service": suite.service,
+                "checks": checks,
+                "messages": messages,
+            },
             indent=2,
         )
         + "\n"
