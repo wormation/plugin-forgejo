@@ -27,6 +27,19 @@ responses support the tasks below; they do not model general Forgejo state.
 Press Enter in the terminal to stop the session and delete the test data.
 `--check` exercises startup and a simulated read and write, then exits.
 
+For the live picker task, stop the simulation and use the same bundle:
+
+```sh
+bash bench/check-forgejo.sh --review target/forgejo-3.0.0.wormation-plugin
+```
+
+Follow the [bench prerequisites](bench/README.md). The facilitator signs in
+privately at the printed loopback address with the temporary bootstrap password
+from `bench/.state/env`. Keep the terminal and credentials out of view. There
+is one saved **Forgejo review** connection with read-only scopes. Start a new
+flow and supervise the session. Press Enter in the terminal to remove the
+bench. This mode reports the two digests and collects no participant data.
+
 ## Participant tasks
 
 1. Find open issues. Keep only the ones needing a review. Comment on each
@@ -67,3 +80,5 @@ component digest and anonymized observations with the plan.
 | My work | | | | |
 | Failed build | | | | |
 | Release and file | | | | |
+| Live pull request picker and parent changes | | | | |
+| Field help, keyboard and SSH key migration | | | | |

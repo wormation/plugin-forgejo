@@ -2,8 +2,13 @@
 # Run from plugin-forgejo. Never reuse an installation or tear down another bench.
 set -euo pipefail
 umask 077
-if [[ $# != 3 ]]; then
-  echo "Usage: bash bench/check-forgejo.sh SOURCE BUNDLE PREVIOUS_BUNDLE" >&2
+if [[ $# == 2 && $1 == --review ]]; then
+  if [[ ! -t 0 || ! -t 1 ]]; then
+    echo "Use a private interactive terminal for participant review." >&2
+    exit 2
+  fi
+elif [[ $# != 3 || $1 == --review ]]; then
+  echo "Usage: bash bench/check-forgejo.sh SOURCE BUNDLE PREVIOUS_BUNDLE | --review BUNDLE" >&2
   exit 2
 fi
 export COMPOSE_PROJECT_NAME=forgejo-plugin-bench
@@ -13,11 +18,16 @@ if [[ -e bench/.state || -n $existing ]]; then
   exit 1
 fi
 export WORMATION_VERSION=${WORMATION_VERSION:-v0.68.0}
-out=$(mktemp -d "${TMPDIR:-/tmp}/forgejo-check.XXXXXXXX")
-echo "Local evidence: $out"
 trap 'python3 bench/bench.py down' EXIT
 python3 bench/bench.py up forgejo
 bash bench/setup.sh
+if [[ $1 == --review ]]; then
+  python3 -B bench/participant.py "$2"
+  read -r -p "Press Enter to remove the participant bench. "
+  exit 0
+fi
+out=$(mktemp -d "${TMPDIR:-/tmp}/forgejo-check.XXXXXXXX")
+echo "Local evidence: $out"
 python3 -Bu bench/forgejo_checks.py "$@" --baseline
 result=0
 python3 -Bu bench/forgejo.py "$1" "$2" || result=1
