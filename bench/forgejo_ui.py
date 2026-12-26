@@ -181,6 +181,65 @@ def check_review_comment(page, suite, calls):
         api(path, "reviewer", "DELETE")
 
 
+def review_flow(suite):
+    """Keep the screenshot output limited to the public pull request summary."""
+    kind, config = suite.config("pullRequest", "work", number="3")
+    flow = bench.call("FlowService/CreateFlow", name="Review incoming changes")["flow"]
+    start = flow["nodes"][0]
+    start.update(x=0, y=0)
+    summary = {
+        "keepOnlySet": True,
+        "assignments": [
+            {"name": "number", "value": "{{ $json.number }}"},
+            {"name": "title", "value": "{{ $json.title }}"},
+            {"name": "state", "value": "{{ $json.state }}"},
+        ],
+    }
+    flow["nodes"].extend(
+        [
+            {"id": "step", "type": kind, "x": 225, "configJson": json.dumps(config)},
+            {
+                "id": "summary",
+                "name": "Review summary",
+                "type": "core.set",
+                "behaviorVersion": 2,
+                "x": 450,
+                "configJson": json.dumps(summary),
+            },
+        ]
+    )
+    flow["edges"] = [
+        {"from": start["id"], "to": "step"},
+        {"from": "step", "to": "summary"},
+    ]
+    flow = bench.call(
+        "FlowService/SaveFlow", flow=flow, expectedDraftVersion=flow["draftVersion"]
+    )["flow"]
+    status, rows, _ = bench.execute(flow)
+    require(
+        status == "succeeded" and rows[0]["number"] == 3 and rows[0]["id"] != 3,
+        "expected a pull request with different number and ID",
+    )
+    return flow["id"]
+
+
+def show_summary(page):
+    page.locator(".vue-flow__node[data-id=summary]").dblclick()
+    page.get_by_role("button", name="Hide input", exact=True).click()
+    page.get_by_role("tab", name="Output", exact=True).click()
+    output = page.get_by_role("tabpanel", name="Output", exact=True)
+    expect(output.get_by_title("Copy title", exact=True)).to_have_text("Add guide")
+    expect(output.get_by_title("Copy number", exact=True)).to_have_text("3")
+    expect(output.get_by_role("columnheader")).to_have_count(4)
+    page.get_by_role("button", name="Fit View", exact=True).click()
+    page.locator(".vue-flow__node[data-id=step]").hover()
+    page.mouse.move(0, 0)
+    page.screenshot(path=bench.STATE / "forgejo-run.png", animations="disabled")
+    page.locator(".vue-flow__node[data-id=step]").dblclick()
+    page.get_by_role("tab", name="Parameters", exact=True).click()
+    page.get_by_role("button", name="Hide input", exact=True).click()
+
+
 def check(suite, forms_only=False):
     if forms_only:
         from forgejo_forms import audit
@@ -206,16 +265,7 @@ def check(suite, forms_only=False):
             require(not requests, "unexpected lookup or run during form review")
             browser.close()
         return
-    kept = []
-    status, rows, _ = bench.run(
-        *suite.config("pullRequest", "work", number="3"),
-        name="Review incoming changes",
-        keep=kept,
-    )
-    require(
-        status == "succeeded" and rows[0]["number"] == 3 and rows[0]["id"] != 3,
-        "expected a pull request with different number and ID",
-    )
+    flow_id = review_flow(suite)
     calls = []
     with sync_playwright() as pw:
         browser = pw.chromium.launch(headless=True)
@@ -227,15 +277,13 @@ def check(suite, forms_only=False):
                 calls.append(r.url) if r.url.endswith("/LookupPluginChoices") else None
             ),
         )
-        page.goto(bench.URL + "/flows/" + kept[0])
+        page.goto(bench.URL + "/flows/" + flow_id)
         page.wait_for_load_state("networkidle")
         sign_in(page)
-        node = page.locator(".vue-flow__node[data-id=step]")
-        node.dblclick()
+        show_summary(page)
         lookup = page.get_by_role("button", name="Look up Pull request number")
         lookup.wait_for()
         page.get_by_text("succeeded", exact=True).first.wait_for()
-        page.screenshot(path=bench.STATE / "forgejo-run.png")
         require(not calls, "unexpected lookup on open")
         lookup.click()
         choice = page.get_by_role("button", name="Add guide")

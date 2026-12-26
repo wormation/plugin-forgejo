@@ -114,6 +114,7 @@ fixed inactive token. A fresh Actions job token read its own run. The
 returned 200 with the verified key. Other direct checks covered disabled
 webhooks at all four scopes, account creation and reset, Git hook reads
 and edit, a private import, and push mirror creation, list and get.
-The installed v3 matrix uses synthetic responses for the 454 supported
-operations. The direct probes also cover excluded operations to document
-why they need additional safeguards.
+`parity.py` uses synthetic responses for the 454 supported operations.
+The [separate live matrix](bench/README.md) runs each operation through
+the installed plugin on a disposable Forgejo instance. Direct probes also
+cover excluded operations to document why they need additional safeguards.
