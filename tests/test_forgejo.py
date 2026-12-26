@@ -171,7 +171,15 @@ class Coverage(unittest.TestCase):
 
             ui = dict(receipt, wormation=forgejo.bench.VERSION)
             save("forms", ui)
-            save("ui", dict(ui, screenshots=images, review_comment_lookups=2))
+            save(
+                "ui",
+                dict(
+                    ui,
+                    screenshots=images,
+                    review_comment_lookups=2,
+                    palette_read="pass",
+                ),
+            )
             save("checks", dict(receipt, checks={}))
             save("lookups", receipt)
             save("limits", [receipt])

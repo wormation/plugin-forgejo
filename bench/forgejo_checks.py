@@ -178,7 +178,8 @@ def finalize(bundle):
     ui = read("ui")
     require(
         read("forms")["wormation"] == ui["wormation"] == bench.VERSION
-        and ui["review_comment_lookups"] == 2,
+        and ui["review_comment_lookups"] == 2
+        and ui["palette_read"] == "pass",
         "incomplete inspector evidence",
     )
     for name in ("forgejo-picker.png", "forgejo-run.png"):

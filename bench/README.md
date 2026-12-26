@@ -69,7 +69,9 @@ for each grant, and scans run data, logs and JSON evidence for the fixture
 access tokens. `forgejo_ui.py` checks the pull request picker, a change of
 repository and the scoped label picker after closing and reopening the inspector.
 It also selects the review comment in both inspectors and checks the saved
-ID after reloading the draft. The final check runs after the browser tests,
+ID after reloading the draft. From an empty canvas it selects Forgejo 3.0.0
+with v2 still available, configures a repository read and saves and executes
+the draft without triggering any lookups. The final check runs after the browser tests,
 compares every report with the input bundle digest, verifies the screenshot
 hashes and scans the logs and JSON before copying any evidence.
 Its `--forms-only` pass compares field order and unclipped help with the installed

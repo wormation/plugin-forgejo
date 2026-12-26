@@ -11,6 +11,39 @@ from playwright.sync_api import expect, sync_playwright
 import bench
 
 
+def create_draft(page, suite, calls):
+    """Build a read from the palette with both package versions installed."""
+    before = len(calls)
+    page.goto(bench.URL + "/flows")
+    page.get_by_role("button", name="New flow", exact=True).click()
+    page.get_by_role("button", name="Add a node after Start", exact=True).click()
+    page.get_by_role("combobox", name="Search nodes").fill("Forgejo")
+    page.get_by_role("option").filter(has_text="Forgejo · 3.0.0").click()
+    page.get_by_role("combobox", name="Forgejo connection").click()
+    page.get_by_role("option", name="Forgejo work").click()
+    page.get_by_role("textbox", name="Owner", exact=True).fill("team")
+    page.get_by_role("textbox", name="Repository", exact=True).fill("tools")
+    page.get_by_role("button", name="Save draft*", exact=True).click()
+    expect(page.get_by_role("button", name="Save draft", exact=True)).to_be_visible()
+    flow = bench.call("FlowService/GetFlow", id=page.url.split("/")[-1])["flow"]
+    step = next(
+        n for n in flow["nodes"] if n["type"] == suite.kinds["forgejo.repository"]
+    )
+    config = json.loads(step["configJson"])
+    require(
+        config["credential"] == suite.creds["work"]
+        and config.get("operation", "issues") == "issues"
+        and config["owner"] == "team"
+        and config["repository"] == "tools",
+        "wrong saved repository read",
+    )
+    page.get_by_role("button", name="Execute", exact=True).click()
+    node = page.locator(f'.vue-flow__node[data-id="{step["id"]}"]')
+    expect(node.get_by_role("img", name="succeeded")).to_be_visible(timeout=30000)
+    require(len(calls) == before, "implicit lookup during creation, save or run")
+    print("Created and executed a v3 issue list from the palette")
+
+
 def check_help(page, suite):
     """Render field help on saved drafts without running the selected writes."""
     for action, fields in (
@@ -230,6 +263,8 @@ def check(suite, forms_only=False):
         check_reopen(page, suite, calls)
         before_review = len(calls)
         check_review_comment(page, suite, calls)
+        review_calls = len(calls) - before_review
+        create_draft(page, suite, calls)
         browser.close()
         screenshots = {
             name: hashlib.sha256((bench.STATE / name).read_bytes()).hexdigest()
@@ -241,7 +276,8 @@ def check(suite, forms_only=False):
                     "digest": suite.digest,
                     "wormation": bench.VERSION,
                     "screenshots": screenshots,
-                    "review_comment_lookups": len(calls) - before_review,
+                    "review_comment_lookups": review_calls,
+                    "palette_read": "pass",
                 }
             )
         )
