@@ -93,6 +93,17 @@ fn decode(route: &Value, reply: host::HttpResponse, raw: bool) -> Result<Respons
         return Err(http_error(status));
     }
     let shape = &route["responses"][status.to_string()];
+    if matches!(id, "getSigningKey" | "repoSigningKey")
+        && status == 200
+        && reply.body.is_empty()
+        && !reply
+            .headers
+            .iter()
+            .any(|(name, _)| name.eq_ignore_ascii_case("content-type"))
+    {
+        // Forgejo returns an empty 200 without Content-Type when no GPG key is configured.
+        return Ok(crate::envelope(reply, Value::String(String::new()), raw));
+    }
     if reply.body.is_empty() && shape == "unspecified" {
         return response(reply, raw);
     }
@@ -144,6 +155,28 @@ fn decode(route: &Value, reply: host::HttpResponse, raw: bool) -> Result<Respons
         return Err("Forgejo reported a failed search".into());
     }
     let key = route["collection"].as_str().unwrap_or_default();
+    // These list endpoints serialize nil slices as JSON null on Forgejo 17.
+    // Preserve the wire value in raw mode and stop the direct branch.
+    if key == "[]"
+        && body.is_null()
+        && matches!(
+            id,
+            "adminGetActionRunJobs"
+                | "adminSearchRunJobs"
+                | "orgSearchRunJobs"
+                | "repoSearchRunJobs"
+                | "userSearchRunJobs"
+                | "issueGetCommentsAndTimeline"
+                | "issueGetIssueReactions"
+                | "repoGetIssueTemplates"
+                | "issueGetCommentReactions"
+        )
+    {
+        if !raw {
+            data = Value::Array(Vec::new());
+        }
+        return Ok(Response::Json(data));
+    }
     if key == "[]" && !body.is_array() {
         return Err("Expected a list from Forgejo".into());
     }
@@ -363,6 +396,89 @@ mod tests {
             } else {
                 assert!(result.err().unwrap().contains("404"));
             }
+        }
+    }
+
+    #[test]
+    fn observed_write_receipts_keep_status_and_shape_checks() {
+        let routes: Value = serde_json::from_str(include_str!("routes.json")).unwrap();
+        assert_eq!(
+            decode(&routes["repoCreateKey"], reply(401, "canary"), false)
+                .err()
+                .unwrap(),
+            http_error(401)
+        );
+        for op in ["adminRemoveRuleFromQuotaGroup", "unlinkPackage"] {
+            assert!(matches!(decode(&routes[op], reply(204, ""), true),
+                Ok(Response::Json(row)) if row["status"]==204 && row["body"].is_null()));
+        }
+        for op in [
+            "issueRemoveIssueBlocking",
+            "issueRemoveIssueDependencies",
+            "repoTransfer",
+            "repoApplyDiffPatch",
+        ] {
+            assert!(
+                matches!(decode(&routes[op], reply(201, r#"{"id":7}"#), false),
+                Ok(Response::Json(row)) if row["id"]==7)
+            );
+            assert!(decode(&routes[op], reply(201, "[]"), true).is_err());
+            assert!(decode(&routes[op], reply(204, ""), false).is_err());
+        }
+        assert!(decode(&routes["repository"], reply(201, "{}"), true).is_err());
+    }
+
+    #[test]
+    fn empty_forgejo_responses_are_route_specific() {
+        let routes: Value = serde_json::from_str(include_str!("routes.json")).unwrap();
+        let jobs = &routes["repoSearchRunJobs"];
+        assert!(
+            matches!(decode(jobs, reply(200, "null"), false), Ok(Response::Json(rows)) if rows==json!([]))
+        );
+        assert!(
+            matches!(decode(jobs, reply(200, "null"), true), Ok(Response::Json(row)) if row["body"].is_null())
+        );
+        assert!(decode(&routes["issues"], reply(200, "null"), false).is_err());
+        let mut empty = reply(200, "");
+        empty.headers.clear();
+        assert!(
+            matches!(decode(&routes["getSigningKey"], empty, false), Ok(Response::Json(v)) if v=="")
+        );
+        let mut bad = reply(200, "html");
+        bad.headers.clear();
+        assert!(decode(&routes["repoSigningKey"], bad, false).is_err());
+    }
+
+    #[test]
+    fn actor_accepts_profiled_json_ld_only_on_its_own_route() {
+        let routes: Value = serde_json::from_str(include_str!("routes.json")).unwrap();
+        let actor = &routes["activitypubInstanceActor"];
+        let mime = r#"application/ld+json; profile="https://www.w3.org/ns/activitystreams""#;
+        let response = |body: &str| {
+            let mut r = reply(200, body);
+            r.headers[0].1 = mime.into();
+            r
+        };
+        for raw in [false, true] {
+            let body =
+                r#"{"type":"Application","id":"https://git.example/api/v1/activitypub/actor"}"#;
+            for r in [response(body), reply(200, body)] {
+                let Response::Json(row) = decode(actor, r, raw).unwrap() else {
+                    panic!()
+                };
+                assert_eq!(
+                    if raw { &row["body"] } else { &row },
+                    &serde_json::from_str::<Value>(body).unwrap()
+                );
+            }
+            let mut duplicate = response(body);
+            duplicate.headers.push(("Content-Type".into(), mime.into()));
+            assert!(decode(actor, duplicate, raw).is_err());
+            let mut html = response(body);
+            html.headers[0].1 = "text/html".into();
+            assert!(decode(actor, html, raw).is_err());
+            assert!(decode(actor, response("{"), raw).is_err());
+            assert!(decode(&routes["repository"], response(body), raw).is_err());
         }
     }
 

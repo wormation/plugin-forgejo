@@ -125,7 +125,7 @@ impl<F: Fn(&str) -> Result<Value, String>> Request<'_, F> {
                 }
                 if matches!(
                     key,
-                    "filepath" | "ref" | "branch" | "tag" | "archive" | "basehead"
+                    "filepath" | "ref" | "branch" | "tag" | "archive" | "basehead" | "head"
                 ) {
                     if value.len() > 4096 || value.split('/').count() > 64 {
                         return Err("Use up to 64 segments and 4096 bytes".into());
@@ -138,6 +138,7 @@ impl<F: Fn(&str) -> Result<Value, String>> Request<'_, F> {
                     if key == "filepath"
                         || matches!(key, "basehead" | "branch" | "tag" | "archive")
                         || (key == "ref" && r["id"] == "repoListGitRefs")
+                        || (key == "head" && r["id"] == "repoGetPullRequestByBaseHead")
                     {
                         path.extend(value.split('/'));
                         continue;
@@ -437,6 +438,23 @@ mod tests {
         for invalid in ["fixture-secret", "0", "../7", "-1"] {
             cfg["pathToken"] = json!(invalid);
             assert!(prepare("adminDeleteUserAccessToken", cfg.clone()).is_err());
+        }
+    }
+
+    #[test]
+    fn pull_head_accepts_nested_branches_but_not_traversal() {
+        let mut cfg =
+            json!({"owner":"team","repository":"tools","pathBase":"main","pathHead":"feature/a"});
+        let operation = "repoGetPullRequestByBaseHead";
+        assert!(
+            prepare(operation, cfg.clone())
+                .unwrap()
+                .url
+                .ends_with("/pulls/main/feature/a")
+        );
+        for invalid in ["../other", "feature//a", "feature/../a", "/main"] {
+            cfg["pathHead"] = json!(invalid);
+            assert!(prepare(operation, cfg.clone()).is_err());
         }
     }
 

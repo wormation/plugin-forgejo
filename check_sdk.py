@@ -15,7 +15,7 @@ parser.add_argument("server", type=Path, help="Local compatible Wormation packer
 args = parser.parse_args()
 server = args.server.resolve(strict=True)
 release = json.loads((args.dist / "release.json").read_text())
-assert release["version"] == "0.6.0"
+assert release["version"] == "0.7.0"
 package = "wormation-plugin-sdk-" + release["version"]
 crate = args.dist / (package + ".crate")
 assert hashlib.sha256(crate.read_bytes()).hexdigest() == release["files"][crate.name]

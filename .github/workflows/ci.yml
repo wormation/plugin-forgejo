@@ -20,11 +20,11 @@ jobs:
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked
       - id: build
-        uses: wormation/plugin-release-action@97bca9720ae4b14fca1d9114e6a8bbf05b12967a # v1.15.0
+        uses: wormation/plugin-release-action@435994cffb76a0b301b69980d0a38d330279679f # v1.16.0
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           repository: wormation/wormation
-          ref: a901636a52f5861a9e79c695174a134bd4bb95a3 # v0.63.0
+          ref: 61da8e79b6a5408a86eb597039c9953e4f25f803 # v0.67.0
           path: core
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce

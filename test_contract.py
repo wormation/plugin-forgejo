@@ -108,22 +108,126 @@ class Contract(unittest.TestCase):
                 "releaseId",
                 "ref",
                 "pathBranch",
+                "pathIndex",
+                "number",
+                "bodyMilestone",
+                "filterPriorityRepoId",
+                "pathTag",
+                "pathPageName",
+                "pathRunId",
+                "lookupRun",
+                "pathJobId",
+                "bodyIndexRequired",
+                "pathArtifactId",
+                "pathIdentifier",
+                "pathAttachmentId",
+                "filterKeyId",
+                "filterUid",
+                "pathTask",
             }
+            if kind.split(".")[1] in {
+                "projects",
+                "teams",
+                "members",
+                "accounts",
+                "notifications",
+                "discussion",
+                "releases",
+                "reviews",
+                "time",
+                "protection",
+            }:
+                expected.add("pathId")
+            if kind == "forgejo.admin":
+                expected.add("pathRunnerId")
+            expected.update(
+                {
+                    "forgejo.access": {"deployKey"},
+                    "forgejo.identity": {"gpgKey", "sshKey", "oauthApp"},
+                    "forgejo.planning": {"planningLabel", "planningMilestone"},
+                    "forgejo.uploads": {"uploadComment", "uploadRelease"},
+                    "forgejo.runners": {"runnerUser", "runnerRepo", "runnerOrg"},
+                }.get(kind, set())
+            )
             self.assertEqual(routes.keys(), expected)
             self.assertCountEqual(
                 [r for r in policy["requires"] if r.startswith("choices:")],
                 ["choices:" + key for key in expected],
             )
-            for route in routes.values():
+            for key, route in routes.items():
                 self.assertTrue(route["path"].startswith("/api/v1/"))
                 path = route["path"][7:].replace("{repository}", "{repo}")
                 path = path.replace("/users/{owner}/", "/users/{username}/")
-                params = self.source["GET", path]["parameters"]
+                for field, param in (
+                    ("pathOrg", "org"),
+                    ("pathUsername", "username"),
+                    ("pathId", "id"),
+                    ("pathIndex", "index"),
+                    ("lookupRun", "run_id"),
+                    ("bodyOwnerRequired", "owner"),
+                    ("bodyRepoRequired", "repo"),
+                ):
+                    path = path.replace("{" + field + "}", "{" + param + "}")
+                if key in ("number", "pathIndex", "bodyIndexRequired"):
+                    self.assertEqual(route["value"], "/number")
+                    self.assertEqual(route["detail"], "/number")
+                    self.assertEqual(route["label"], ["/title"])
+                    self.assertEqual(
+                        path.endswith("/pulls"),
+                        kind
+                        in {"forgejo.repository", "forgejo.pulls", "forgejo.reviews"},
+                    )
+                if "target" in route:
+                    self.assertEqual(route["connection"], "connection")
+                    self.assertIn(route["target"], fields)
+                    for op in route["when"]["operation"]:
+                        binding = self.routes[op]
+                        self.assertEqual(binding["kind"], kind)
+                        self.assertEqual(
+                            route["target"],
+                            binding["pathFields"][
+                                "runner_id" if kind == "forgejo.runners" else "id"
+                            ],
+                        )
+                        prefix = binding["path"].rsplit("/", 1)[0]
+                        if kind == "forgejo.uploads":
+                            prefix = binding["path"].rsplit("/", 2)[0]
+                        self.assertEqual(path, prefix)
+                params = self.source["GET", path].get("parameters", [])
+                self.assertIn(
+                    self.source["GET", path]["operationId"],
+                    {r["id"] for r in self.routes.values()},
+                )
+                if path.endswith(("/actions/runners", "/applications/oauth2")):
+                    self.assertEqual(route["label"], ["/name"])
+                    self.assertEqual(route["value"], "/id")
+                    self.assertIn(route.get("detail"), (None, "/id"))
                 query = {p["name"] for p in params if p["in"] == "query"}
-                self.assertEqual(route["page"], {"param": "page", "size": "limit"})
-                self.assertTrue({"page", "limit"} <= query)
+                self.assertEqual("page" in route, {"page", "limit"} <= query)
+                if "page" in route:
+                    self.assertEqual(route["page"], {"param": "page", "size": "limit"})
+                self.assertTrue(route.get("query", {}).keys() <= query)
                 if "search" in route:
                     self.assertIn(route["search"], query)
+
+    def test_field_help(self):
+        for group, samples in {
+            "protection": {
+                "bodyProtectedFilePatterns": "docs/**;*.lock",
+                "bodyUnprotectedFilePatterns": "docs/**;README.md",
+            },
+            "projects": {"bodyMirrorInterval": "8h", "bodyLabels": "template"},
+            "planning": {"pathId": "milestone", "bodyLabels": "[4,7]"},
+            "identity": {"pathId": "SSH key"},
+            "actions": {"pathJobId": "List run jobs"},
+            "reviews": {"pathComment": "review comment"},
+            "access": {"filterKeyId": "key_id"},
+            "uploads": {"pathId": "comment ID"},
+        }.items():
+            fields = {f["name"]: f for f in read(f"src/{group}.json")["fields"]}
+            for name, example in samples.items():
+                with self.subTest(group=group, field=name):
+                    self.assertIn(example, fields[name]["description"])
 
     def test_reachable_choices(self):
         manifest = tomllib.loads((ROOT / "manifest.toml").read_text())
@@ -228,9 +332,18 @@ class Contract(unittest.TestCase):
                         self.assertEqual(
                             fields["confirm_" + choice]["options"][0]["value"], choice
                         )
+                extra = {
+                    "adminRemoveRuleFromQuotaGroup": [204],
+                    "unlinkPackage": [204],
+                    "issueRemoveIssueBlocking": [201],
+                    "issueRemoveIssueDependencies": [201],
+                    "repoApplyDiffPatch": [201],
+                    "repoTransfer": [201],
+                }
                 self.assertCountEqual(
                     route["status"],
-                    [int(k) for k in op["responses"] if k.startswith("2")],
+                    [int(k) for k in op["responses"] if k.startswith("2")]
+                    + extra.get(route["id"], []),
                 )
                 self.assertEqual(
                     route["query"],
@@ -261,7 +374,11 @@ class Contract(unittest.TestCase):
         self.assertCountEqual(choices, self.routes.keys())
         self.assertCountEqual(choices, [r["choice"] for r in self.rows if "kind" in r])
         if os.environ.get("REQUIRE_FULL_CATALOG") == "1":
-            self.assertEqual(len(choices), 455)
+            self.assertEqual(len(choices), 454)
+            self.assertEqual(
+                Counter(r["method"] for r in self.routes.values()),
+                {"GET": 237, "POST": 83, "PUT": 27, "PATCH": 22, "DELETE": 85},
+            )
             self.assertCountEqual(
                 [(r["method"], r["path"]) for r in self.routes.values()]
                 + [(r["method"], r["path"]) for r in self.rows if "blocked" in r],
@@ -270,22 +387,77 @@ class Contract(unittest.TestCase):
 
     def test_token_only_catalog(self):
         blocked = {r["id"] for r in self.rows if "blocked" in r}
-        self.assertEqual(len(blocked), 57)
-        self.assertTrue(
-            {
-                "userCreateToken",
-                "userDeleteAccessToken",
-                "userGetTokens",
-                "getActionsRun",
-                "registerRepoRunner",
-                "userCreateOAuth2Application",
-                "updateRepoSecret",
-                "activitypubPersonInbox",
-            }
-            <= blocked
+        # Pin the reviewed set independently of policy.py. A count alone
+        # would miss a protected route exchanged for an unrelated exclusion.
+        excluded = {
+            "userCreateToken",
+            "userCurrentPostKey",
+            "userDeleteAccessToken",
+            "getActionsRun",
+            "userGetTokens",
+            "adminListUserAccessTokens",
+            "adminCreateUserAccessToken",
+            "adminCreateUser",
+            "adminEditUser",
+            "getVerificationToken",
+            "userVerifyGPGKey",
+            "userCreateOAuth2Application",
+            "userUpdateOAuth2Application",
+            "adminGetRegistrationToken",
+            "repoMigrate",
+            "repoAddPushMirror",
+            "repoListPushMirrors",
+            "repoGetPushMirrorByRemoteName",
+            "repoGetGitHook",
+            "repoListGitHooks",
+            "repoEditGitHook",
+            "updateUserSecret",
+            "updateOrgSecret",
+            "updateRepoSecret",
+        }
+        for scope in ("admin", "user", "org", "repo"):
+            excluded.add("register" + scope.capitalize() + "Runner")
+            excluded.add(scope + "GetRunnerRegistrationToken")
+            excluded.update(
+                scope + verb
+                for verb in ("CreateHook", "GetHook", "ListHooks", "EditHook")
+            )
+        excluded.update(
+            op["operationId"]
+            for (_, path), op in self.source.items()
+            if path.startswith("/activitypub/")
+            and op["operationId"] != "activitypubInstanceActor"
         )
+        self.assertEqual(len(excluded), 58)
+        self.assertSetEqual(blocked, excluded)
+        for key, route in self.routes.items():
+            self.assertNotRegex(
+                json.dumps(route.get("body", {})),
+                r'(?i)"(?:password|client_secret|secret|access_token|token|private_key)"\s*:',
+                key,
+            )
         self.assertIn("adminDeleteUserAccessToken", self.routes)
         self.assertTrue(blocked.isdisjoint(self.routes))
+
+    def test_retired_personal_key_creation(self):
+        retired = "userCurrentPostKey"
+        (row,) = (r for r in self.rows if r["id"] == retired)
+        self.assertIn("reverse-proxy authentication", row["blocked"])
+        self.assertNotIn("choice", row)
+        self.assertNotIn(retired, json.dumps(read("src/identity.json")))
+        self.assertNotIn(
+            ("POST", "/user/keys"),
+            {(r["method"], r["path"]) for r in self.routes.values()},
+        )
+        self.assertTrue(
+            {
+                "userCurrentGetKey",
+                "userCurrentDeleteKey",
+                "repoCreateKey",
+                "adminCreatePublicKey",
+            }
+            <= self.routes.keys()
+        )
 
     def test_docs_and_unavailable_operations(self):
         index = (ROOT / "OPERATIONS.md").read_text()
@@ -322,7 +494,7 @@ class Contract(unittest.TestCase):
         digest = digests.pop()
         self.assertRegex(digest, "^[0-9a-f]{64}$")
         pins = {
-            kind: f"tenantpkg.forgejo.{kind}@2.0.0:{digest}"
+            kind: f"tenantpkg.forgejo.{kind}@3.0.0:{digest}"
             for kind in ["forgejo.repository", "forgejo.comments"]
         }
         connection = fixture["flows"][0]["credentials"][0]["type"]
