@@ -23,6 +23,7 @@ python3 -Bu bench/forgejo.py "$1" "$2" || result=1
 python3 -Bu bench/forgejo_checks.py "$@" || result=1
 uv run --with playwright python bench/forgejo_ui.py "$1" "$2" || result=1
 uv run --with playwright python -u bench/forgejo_ui.py "$1" "$2" --forms-only || result=1
+python3 -B bench/forgejo_checks.py "$@" --finalize
 for file in forgejo-results.json forgejo-limits.json forgejo-lookups.json forgejo-checks.json forgejo-picker.png forgejo-run.png forgejo-forms.json; do
   cp "bench/.state/$file" "$out/" || result=1
 done

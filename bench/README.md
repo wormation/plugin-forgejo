@@ -63,6 +63,10 @@ examples. It respects the host's lookup rate limit, requires a nonempty result
 for each grant, and scans run data, logs and JSON evidence for the fixture
 access tokens. `forgejo_ui.py` checks the pull request picker, a change of
 repository and the scoped label picker after closing and reopening the inspector.
+It also selects the review comment in both inspectors and checks the saved
+ID after reloading the draft. The final check runs after the browser tests,
+compares every report with the input bundle digest, verifies the screenshot
+hashes and scans the logs and JSON before copying any evidence.
 Its `--forms-only` pass compares field order and unclipped help with the installed
 descriptors for every combination of operation, repository mode, payload mode
 and upload mode in both inspectors. The drafts are disabled and never run. The

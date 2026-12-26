@@ -137,9 +137,42 @@ def scan():
         safe_error(data)
     for service in ("server", "worker", "forgejo", "legacy", "peer", "proxy"):
         safe_error(bench.compose("logs", "--no-color", service))
-    for name in ("results", "limits", "lookups"):
-        safe_error((bench.STATE / f"forgejo-{name}.json").read_text())
     print("No Forgejo access tokens found in service logs, run data or evidence")
+
+
+def finalize(bundle):
+    """Bind all receipts and both screenshots to this run before exporting."""
+    digest = hashlib.sha256(bundle.read_bytes()).hexdigest()
+
+    def read(name):
+        data = (bench.STATE / f"forgejo-{name}.json").read_text()
+        safe_error(data)
+        report = json.loads(data)
+        rows = report if isinstance(report, list) else [report]
+        require(
+            rows and all(row["digest"] == digest for row in rows),
+            f"missing or stale {name} evidence",
+        )
+        return report
+
+    for name in ("results", "limits", "lookups"):
+        read(name)
+    checks = read("checks")
+    ui = read("ui")
+    require(
+        read("forms")["wormation"] == ui["wormation"] == bench.VERSION
+        and ui["review_comment_lookups"] == 2,
+        "incomplete inspector evidence",
+    )
+    for name in ("forgejo-picker.png", "forgejo-run.png"):
+        actual = hashlib.sha256((bench.STATE / name).read_bytes()).hexdigest()
+        require(ui["screenshots"][name] == actual, "screenshot changed")
+    scan()
+    checks["checks"].update(inspectors="pass", access_token_scan="pass")
+    checks["ui"] = ui
+    (bench.STATE / "forgejo-checks.json").write_text(
+        json.dumps(checks, indent=2) + "\n"
+    )
 
 
 def lookups(s):
@@ -378,7 +411,11 @@ def main():
     parser.add_argument("source", type=Path)
     parser.add_argument("bundle", type=Path)
     parser.add_argument("previous", type=Path)
+    parser.add_argument("--finalize", action="store_true")
     args = parser.parse_args()
+    if args.finalize:
+        finalize(args.bundle)
+        return
     suite = Suite(args.source, args.bundle)
     checks = {}
     for name, run, params in (
@@ -386,7 +423,6 @@ def main():
         ("errors", errors, (suite,)),
         ("examples", examples, (suite, args.source)),
         ("lookups", lookups, (suite,)),
-        ("access_token_scan", scan, ()),
     ):
         try:
             run(*params)

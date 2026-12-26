@@ -1,5 +1,7 @@
 """Offline gates for the real-service evidence. No network or Docker needed."""
 
+import hashlib
+import json
 import sys
 import tempfile
 import unittest
@@ -9,6 +11,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "bench"))
 import forgejo
+from forgejo_checks import finalize
 from forgejo_forms import combinations
 
 
@@ -147,6 +150,48 @@ class Coverage(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "^credential leaked in error$"):
                     forgejo.safe_error("bad token: private-test-value")
                 self.assertEqual(forgejo.safe_error("HTTP 403"), "HTTP 403")
+
+    def test_final_scan_binds_browser_and_matrix_to_one_bundle(self):
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            patch.object(forgejo.bench, "STATE", Path(directory)),
+            patch("forgejo_checks.scan") as scan,
+        ):
+            root = Path(directory)
+            bundle = root / "bundle"
+            bundle.write_bytes(b"fixture")
+            receipt = {"digest": hashlib.sha256(bundle.read_bytes()).hexdigest()}
+            images = {}
+            for name in ("forgejo-picker.png", "forgejo-run.png"):
+                (root / name).write_bytes(name.encode())
+                images[name] = hashlib.sha256(name.encode()).hexdigest()
+
+            def save(name, value):
+                (root / f"forgejo-{name}.json").write_text(json.dumps(value))
+
+            ui = dict(receipt, wormation=forgejo.bench.VERSION)
+            save("forms", ui)
+            save("ui", dict(ui, screenshots=images, review_comment_lookups=2))
+            save("checks", dict(receipt, checks={}))
+            save("lookups", receipt)
+            save("limits", [receipt])
+            save("results", [receipt, {"digest": "different"}])
+            with self.assertRaisesRegex(ValueError, "stale results"):
+                finalize(bundle)
+            save("results", [receipt])
+            (root / "fj-work").write_text("private-test-value")
+            save("forms", dict(ui, extra="private-test-value"))
+            with self.assertRaisesRegex(ValueError, "credential leaked"):
+                finalize(bundle)
+            save("forms", ui)
+            scan.assert_not_called()
+            finalize(bundle)
+            scan.assert_called_once()
+            report = json.loads((root / "forgejo-checks.json").read_bytes())
+            self.assertEqual(report["ui"]["screenshots"], images)
+            (root / "forgejo-picker.png").write_bytes(b"other")
+            with self.assertRaisesRegex(ValueError, "screenshot changed"):
+                finalize(bundle)
 
     def test_form_modes_only_apply_to_their_operations(self):
         fields = [{"name": "operation"}]

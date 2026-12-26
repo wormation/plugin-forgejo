@@ -1,6 +1,7 @@
 """Check the installed pull request picker with synthetic data on this bench."""
 
 import argparse
+import hashlib
 import json
 from pathlib import Path
 
@@ -227,8 +228,23 @@ def check(suite, forms_only=False):
         check_help(page, suite)
         require(len(calls) == 2, "unexpected lookup while inspecting field help")
         check_reopen(page, suite, calls)
+        before_review = len(calls)
         check_review_comment(page, suite, calls)
         browser.close()
+        screenshots = {
+            name: hashlib.sha256((bench.STATE / name).read_bytes()).hexdigest()
+            for name in ("forgejo-picker.png", "forgejo-run.png")
+        }
+        (bench.STATE / "forgejo-ui.json").write_text(
+            json.dumps(
+                {
+                    "digest": suite.digest,
+                    "wormation": bench.VERSION,
+                    "screenshots": screenshots,
+                    "review_comment_lookups": len(calls) - before_review,
+                }
+            )
+        )
         print("Picker, changed parent and field help passed in both inspectors")
 
 
