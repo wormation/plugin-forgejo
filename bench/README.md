@@ -52,6 +52,11 @@ requires all 454 supported operations (237 GET, 83 POST, 27 PUT, 22 PATCH,
 85 DELETE). The admin API seeds a separate personal key for independent
 read and delete checks. Setup requests never contribute coverage.
 
+Before installing the candidate, `forgejo_checks.py --baseline` installs
+the published v2.0.0 bundle alone, saves a repository read and runs it.
+After installing the candidate the suite reruns the same saved node on its
+original pin, reviews and executes the upgrade, then restores and runs v2.
+
 `forgejo.py` checks installed permissions against the manifest and selectors
 against `src/routes.json`. It records one row per operation and checks choices
 for short-lived records before deleting them. For the pending review it

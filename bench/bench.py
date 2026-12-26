@@ -318,15 +318,13 @@ def execute(flow, items=None, limit=500, step="step"):
     return "succeeded", rows, ""
 
 
-def upgrade(old_kind, old_config, new_kind, new_credential, items=None, drop=()):
-    """Save and run a node of the previous release, upgrade the draft, then restore it.
+def upgrade(flow_id, new_kind, new_credential):
+    """Rerun the saved version after installation, upgrade and restore it.
 
-    drop names settings that a user must remove for the new release.
     Returns the review status and the results before, after and after the restore.
     """
-    kept = []
-    before = run(old_kind, old_config, items, name="Upgrade check", keep=kept)
-    flow = call("FlowService/GetFlow", id=kept[0])["flow"]
+    flow = call("FlowService/GetFlow", id=flow_id)["flow"]
+    before = execute(flow)
     call(
         "VersionService/PublishFlow",
         flowId=flow["id"],
@@ -335,11 +333,12 @@ def upgrade(old_kind, old_config, new_kind, new_credential, items=None, drop=())
     )
     flow = call("FlowService/GetFlow", id=flow["id"])["flow"]
     saved = flow["draftVersion"]
+    step = next(n for n in flow["nodes"] if n["id"] == "step")
+    old_kind = step["type"]
+    if not old_kind.startswith("tenantpkg.forgejo.forgejo.repository@2.0.0:"):
+        raise ValueError("unexpected baseline pin")
     new_config = json.dumps(
-        dict(
-            {k: v for k, v in old_config.items() if k not in drop},
-            credential=new_credential,
-        )
+        dict(json.loads(step["configJson"]), credential=new_credential)
     )
     review = call(
         "FlowService/ReviewPluginUpgrade",
@@ -354,23 +353,27 @@ def upgrade(old_kind, old_config, new_kind, new_credential, items=None, drop=())
         ],
     )
     status = review["diagnostics"][0]
-    if not review.get("patch"):
+    if not review.get("review") or not review.get("patch"):
         return status, before, None, None
-    step = next(n for n in flow["nodes"] if n["id"] == "step")
+    if review["patch"][0]["target"] != new_kind:
+        raise ValueError("unexpected upgrade pin")
     step.update(
         type=review["patch"][0]["target"], configJson=review["patch"][0]["configJson"]
     )
     updated = call(
         "FlowService/SaveFlow", flow=flow, expectedDraftVersion=flow["draftVersion"]
     )["flow"]
-    after = execute(updated, items)
+    after = execute(updated)
     restored = call(
         "VersionService/RestoreVersion",
         flowId=flow["id"],
         version=saved,
         expectedDraftVersion=updated["draftVersion"],
     )["flow"]
-    return status, before, after, execute(restored, items)
+    original = next(n for n in restored["nodes"] if n["id"] == "step")
+    if original["type"] != old_kind:
+        raise ValueError("restore changed the original pin")
+    return status, before, after, execute(restored)
 
 
 def test_credential(credential_id):

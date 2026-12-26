@@ -15,24 +15,22 @@ import bench
 BASELINE = "0829b22765abef94463e2a6a23b47e6a2d3d023239ff39c8614bfbc6dd0916a1"
 
 
-def upgrade(s, previous):
+def baseline(previous):
     data = previous.read_bytes()
     require(hashlib.sha256(data).hexdigest() == BASELINE, "wrong baseline")
     package = json.loads(data)
-    old = next(
-        (
-            p
-            for p in bench.call("PluginService/ListPlugins")["plugins"]
-            if p["package"] == "forgejo" and p["version"] == "2.0.0"
+    require(
+        not any(
+            p["package"] == "forgejo"
+            for p in bench.call("PluginService/ListPlugins").get("plugins", [])
         ),
-        None,
+        "baseline requires a fresh installation",
     )
-    if not old:
-        old = bench.call(
-            "PluginService/UploadPlugin",
-            manifestJson=json.dumps(package["manifest"]),
-            component=package["component"],
-        )["plugin"]
+    old = bench.call(
+        "PluginService/UploadPlugin",
+        manifestJson=json.dumps(package["manifest"]),
+        component=package["component"],
+    )["plugin"]
     old = bench.activate(old)
     prior = bench.credential(
         old,
@@ -41,11 +39,30 @@ def upgrade(s, previous):
         origin="https://forgejo.bench.test",
         token=(bench.STATE / "fj-work").read_text().strip(),
     )
-    kind, config = s.config("repository", "work", owner="team", repository="tools")
-    config["credential"] = prior
-    _, *runs = bench.upgrade(
-        bench.node(old, "repository"), config, kind, s.creds["work"]
+    kept = []
+    status, rows, _ = bench.run(
+        bench.node(old, "repository"),
+        {
+            "credential": prior,
+            "resource": "repositories",
+            "operation": "repository",
+            "owner": "team",
+            "repository": "tools",
+        },
+        name="Upgrade check",
+        keep=kept,
     )
+    require(
+        status == "succeeded" and rows[0]["full_name"] == "team/tools",
+        "v2 baseline read failed",
+    )
+    (bench.STATE / "v2-flow").write_text(kept[0])
+    print("Saved and ran a v2.0.0 draft before installing the candidate")
+
+
+def upgrade(s):
+    flow = (bench.STATE / "v2-flow").read_text()
+    _, *runs = bench.upgrade(flow, s.kinds["forgejo.repository"], s.creds["work"])
     require(
         all(
             run and run[0] == "succeeded" and run[1][0]["full_name"] == "team/tools"
@@ -412,14 +429,18 @@ def main():
     parser.add_argument("bundle", type=Path)
     parser.add_argument("previous", type=Path)
     parser.add_argument("--finalize", action="store_true")
+    parser.add_argument("--baseline", action="store_true")
     args = parser.parse_args()
+    if args.baseline:
+        baseline(args.previous)
+        return
     if args.finalize:
         finalize(args.bundle)
         return
     suite = Suite(args.source, args.bundle)
     checks = {}
     for name, run, params in (
-        ("upgrade", upgrade, (suite, args.previous)),
+        ("upgrade", upgrade, (suite,)),
         ("errors", errors, (suite,)),
         ("examples", examples, (suite, args.source)),
         ("lookups", lookups, (suite,)),

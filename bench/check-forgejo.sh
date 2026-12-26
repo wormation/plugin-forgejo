@@ -18,6 +18,7 @@ echo "Local evidence: $out"
 trap 'python3 bench/bench.py down' EXIT
 python3 bench/bench.py up forgejo
 bash bench/setup.sh
+python3 -Bu bench/forgejo_checks.py "$@" --baseline
 result=0
 python3 -Bu bench/forgejo.py "$1" "$2" || result=1
 python3 -Bu bench/forgejo_checks.py "$@" || result=1
