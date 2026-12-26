@@ -15,11 +15,14 @@ REPO = {"address": "combined", "repo": "team/tools"}
 def pins(bundle):
     data = json.loads(bundle.read_bytes())
     manifest = data["manifest"]
-    assert manifest["id"] == "forgejo" and manifest["version"] == "2.0.0"
+    assert manifest["id"] == "forgejo" and manifest["version"] == "3.0.0"
     digest = hashlib.sha256(
         base64.b64decode(data["component"], validate=True)
     ).hexdigest()
-    return {k: f"tenantpkg.forgejo.{k}@2.0.0:{digest}" for k in manifest["kinds"]}
+    return {
+        k: f"tenantpkg.forgejo.{k}@{manifest['version']}:{digest}"
+        for k in manifest["kinds"]
+    }
 
 
 def connection_type(plugin):

@@ -270,10 +270,8 @@ def form(actions, comments):
     return schema
 
 
-def add_lookups(schema):
+def add_lookups(schema, group):
     fields = {f["name"]: f for f in schema["fields"]}
-    if "repo" not in fields:
-        return
 
     def route(path, label, value=None, items="", **options):
         return {
@@ -287,27 +285,216 @@ def add_lookups(schema):
 
     # A path placeholder is one URL segment. Never substitute "owner/repo".
     project = "/repos/{owner}/{repository}/"
-    lookups = {
+    lookups = {}
+    children = {
         "repo": route("/repos/search", "/full_name", items="/data", search="q"),
         "owner": route("/users/search", "/login", items="/data", search="q"),
         "repository": route("/users/{owner}/repos", "/name"),
-    }
-    children = {
         "ref": route(project + "branches", "/name"),
         "pathBranch": route(project + "branches", "/name"),
         "labels": route(project + "labels", "/name"),
         "labelId": route(project + "labels", "/name", "/id"),
         "releaseId": route(project + "releases", "/tag_name", "/id", search="q"),
+        "filterPriorityRepoId": route(
+            "/repos/search", "/full_name", "/id", items="/data", search="q"
+        ),
+        "filterUid": route("/users/search", "/login", "/id", items="/data", search="q"),
+        "pathTask": route("/admin/cron", "/name"),
+        "bodyMilestone": route(
+            project + "milestones", "/title", "/id", query={"state": {"value": "all"}}
+        ),
+        "pathRunId": route(
+            project + "actions/runs",
+            "/title",
+            "/id",
+            items="/workflow_runs",
+            detail="/id",
+        ),
+        "pathArtifactId": route(
+            project + "actions/artifacts", "/name", "/id", detail="/id"
+        ),
+        "pathIdentifier": route(project + "labels", "/name", "/id"),
+        "pathTag": route(project + "tags", "/name"),
+        "pathPageName": route(project + "wiki/pages", "/title", "/sub_url"),
     }
+    if "number" in fields or "pathIndex" in fields:
+        pulls = group in ("repository", "pulls", "reviews")
+        key = "number" if "number" in fields else "pathIndex"
+        children[key] = route(
+            project + ("pulls" if pulls else "issues"),
+            "/title",
+            "/number",
+            detail="/number",
+            query={"state": {"value": "all"}},
+        )
+        if pulls:
+            fields[key]["label"] = "Pull request number"
+    # Unambiguous fields can use one list across all their operations.
+    ids = {
+        "projects": route(
+            "/repos/search", "/full_name", "/id", items="/data", search="q"
+        ),
+        "teams": route("/user/teams", "/name", "/id", detail="/organization/username"),
+        "members": route("/orgs/{pathOrg}/labels", "/name", "/id"),
+        "accounts": route("/users/{pathUsername}/keys", "/title", "/id"),
+        "notifications": route("/notifications", "/subject/title", "/id", detail="/id"),
+        "discussion": route(
+            project + "issues/comments", "/id", "/id", detail="/user/login"
+        ),
+        "releases": route(project + "releases", "/tag_name", "/id", search="q"),
+        "reviews": route(
+            project + "pulls/{pathIndex}/reviews", "/user/login", "/id", detail="/id"
+        ),
+        "time": route(
+            project + "issues/{pathIndex}/times", "/id", "/id", detail="/user_name"
+        ),
+        "protection": {
+            "path": "/api/v1" + project + "tag_protections",
+            "items": "",
+            "label": ["/name_pattern"],
+            "value": "/id",
+        },
+    }
+    if group in ids:
+        children["pathId"] = ids[group]
+    if group == "reviews":
+        fields["pathId"]["label"] = "Review ID"
+        fields["pathComment"]["label"] = "Review comment ID"
+        # Forgejo returns all comments for this review without page parameters.
+        children["pathComment"] = {
+            "path": "/api/v1" + project + "pulls/{pathIndex}/reviews/{pathId}/comments",
+            "items": "",
+            "label": ["/path"],
+            "detail": "/id",
+            "value": "/id",
+        }
+    if group == "admin":
+        children["pathRunnerId"] = route(
+            "/admin/actions/runners", "/name", "/id", detail="/id"
+        )
+    if group == "access":
+        children["filterKeyId"] = route(project + "keys", "/title", "/key_id")
+    if group == "issues":
+        # Dependencies can point to a different project from the current issue.
+        index = fields["bodyIndexRequired"]
+        schema["fields"].remove(index)
+        schema["fields"].insert(
+            schema["fields"].index(fields["bodyRepoRequired"]) + 1, index
+        )
+        fields["bodyOwnerRequired"]["label"] = "Related issue owner"
+        fields["bodyRepoRequired"]["label"] = "Related issue repository"
+        index["label"] = "Related issue number"
+        children["bodyIndexRequired"] = route(
+            "/repos/{bodyOwnerRequired}/{bodyRepoRequired}/issues",
+            "/title",
+            "/number",
+            detail="/number",
+            query={"state": {"value": "all"}, "type": {"value": "issues"}},
+        )
+    if group == "actions":
+        # A job can be run with just its ID. Require a run only to browse jobs.
+        job = fields["pathJobId"]
+        parent = {
+            "name": "lookupRun",
+            "type": "string",
+            "label": "Run ID for job lookup",
+            "description": "Optional. Choose a run to browse its jobs, or enter Job ID directly. Only Job ID is used at execution.",
+            "showIf": job["showIf"],
+        }
+        schema["fields"].insert(schema["fields"].index(job), parent)
+        fields["lookupRun"] = parent
+        children["lookupRun"] = children["pathRunId"]
+        children["pathJobId"] = {
+            "path": "/api/v1" + project + "actions/runs/{lookupRun}/jobs",
+            "items": "",
+            "label": ["/name"],
+            "value": "/id",
+            "detail": "/id",
+        }
+    assets = {
+        "issues": "issues/{pathIndex}",
+        "discussion": "issues/comments/{pathId}",
+        "releases": "releases/{pathId}",
+    }
+    if group in assets:
+        children["pathAttachmentId"] = {
+            "path": "/api/v1" + project + assets[group] + "/assets",
+            "items": "",
+            "label": ["/name"],
+            "value": "/id",
+        }
+
+    # Each variant has a separate grant. Never offer deploy keys for hooks.
+    def variant(name, declaration, operations, target="pathId"):
+        lookups[name] = {
+            **declaration,
+            "target": target,
+            "connection": "connection",
+            "when": {"operation": operations},
+        }
+
+    if group == "planning":
+        for resource, source in (
+            ("Label", children["labelId"]),
+            ("Milestone", children["bodyMilestone"]),
+        ):
+            variant(
+                "planning" + resource,
+                source,
+                ["issue" + verb + resource for verb in ("Get", "Edit", "Delete")],
+            )
+    elif group == "uploads":
+        variant(
+            "uploadComment", ids["discussion"], ["issueCreateIssueCommentAttachment"]
+        )
+        variant("uploadRelease", ids["releases"], ["repoCreateReleaseAttachment"])
+    elif group == "access":
+        variant(
+            "deployKey",
+            route(project + "keys", "/title", "/id"),
+            ["repoGetKey", "repoDeleteKey"],
+        )
+    elif group == "identity":
+        variant(
+            "sshKey",
+            route("/user/keys", "/title", "/id"),
+            ["userCurrentGetKey", "userCurrentDeleteKey"],
+        )
+        variant(
+            "gpgKey",
+            route("/user/gpg_keys", "/key_id", "/id"),
+            ["userCurrentGetGPGKey", "userCurrentDeleteGPGKey"],
+        )
+        variant(
+            "oauthApp",
+            route("/user/applications/oauth2", "/name", "/id"),
+            ["userGetOAuth2Application", "userDeleteOAuth2Application"],
+        )
+    elif group == "runners":
+        for scope, root in (
+            ("Org", "/orgs/{pathOrg}/"),
+            ("Repo", project),
+            ("User", "/user/"),
+        ):
+            variant(
+                "runner" + scope,
+                route(root + "actions/runners", "/name", "/id", detail="/id"),
+                [verb + scope + "Runner" for verb in ("get", "delete")],
+                "pathRunnerId",
+            )
     for key, declaration in children.items():
         if key in fields:
             lookups[key] = declaration
-            field = fields[key]
-            field["description"] = (
-                "Look up with separate Owner and Repository fields. "
-                + field.get("description", "")
-            ).strip()
-    schema["lookups"] = lookups
+    for key in {
+        d.get("target", k) for k, d in lookups.items() if "{repository}" in d["path"]
+    }:
+        field = fields[key]
+        field["description"] = (
+            "For repository lookups, set Owner and Repository separately. "
+            + field.get("description", "")
+        ).strip()
+    if lookups:
+        schema["lookups"] = lookups
 
 
 def generated():
@@ -330,7 +517,7 @@ def generated():
     ]
     manifest = [
         'id = "forgejo"',
-        'version = "2.0.0"',
+        'version = "3.0.0"',
         f"kinds = {json.dumps(kinds)}",
         "hosts = []",
         "hosts_from_credentials = true",
@@ -348,7 +535,8 @@ def generated():
             actions = [row for row in rows.values() if row.get("kind") == kind]
             schema = controls.form(actions, routes)
             title = "Forgejo · " + actions[0]["group"]
-        add_lookups(schema)
+        controls.help_text(schema, group)
+        add_lookups(schema, group)
         encoded = json.dumps(schema, separators=(",", ":"), ensure_ascii=False)
         if len(encoded.encode()) > 32768:
             raise ValueError(f"Oversize form: {kind}")
@@ -431,11 +619,20 @@ def generated():
         "",
         "Choose a saved Forgejo connection with the listed token permissions. Instance and repository policies can require additional permissions. Unavailable operations have no node or request mapping.",
         "",
+        "See [Troubleshooting](README.md#troubleshooting) for missing scopes, disabled features, rejected files, paging limits and safe recovery after uncertain writes.",
+        "",
     ]
     for op, r in sorted(rows.items()):
         docs.extend(
             [f"## {op}", "", f"`{r['method']} {r['path']}` · {r['permission']}", ""]
         )
+        if "/flags" in r["path"]:
+            docs.extend(
+                [
+                    "Enable repository flags. Also requires an administrator and the matching `read:admin` or `write:admin` scope.",
+                    "",
+                ]
+            )
         if r["deprecated"]:
             replacement = r["replacement"]
             if rows[replacement]["deprecated"]:

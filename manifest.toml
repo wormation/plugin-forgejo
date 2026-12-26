@@ -1,5 +1,5 @@
 id = "forgejo"
-version = "2.0.0"
+version = "3.0.0"
 kinds = ["forgejo.repository", "forgejo.comments", "forgejo.access", "forgejo.accounts", "forgejo.actions", "forgejo.activity", "forgejo.admin", "forgejo.branches", "forgejo.commits", "forgejo.discussion", "forgejo.downloads", "forgejo.federation", "forgejo.files", "forgejo.identity", "forgejo.instance", "forgejo.issues", "forgejo.members", "forgejo.notifications", "forgejo.organizations", "forgejo.packages", "forgejo.people", "forgejo.planning", "forgejo.profile", "forgejo.projects", "forgejo.protection", "forgejo.pulls", "forgejo.quotas", "forgejo.releases", "forgejo.reviews", "forgejo.runners", "forgejo.teams", "forgejo.time", "forgejo.uploads", "forgejo.variables", "forgejo.wiki"]
 hosts = []
 hosts_from_credentials = true
@@ -8,23 +8,23 @@ protocol = "0.3.0"
 
 [execution."forgejo.repository"]
 automatic_retry = false
-requires = ["expressions", "http", "binary-download", "download-envelope", "dependent-choices", "choices:repo", "choices:owner", "choices:repository", "choices:ref", "choices:labels", "choices:labelId", "choices:releaseId"]
+requires = ["expressions", "http", "binary-download", "download-envelope", "dependent-choices", "choices:repo", "choices:owner", "choices:repository", "choices:ref", "choices:labels", "choices:labelId", "choices:releaseId", "choices:number"]
 
 [execution."forgejo.comments"]
 automatic_retry = false
-requires = ["expressions", "http", "batch", "choices:repo", "choices:owner", "choices:repository"]
+requires = ["expressions", "http", "batch", "choices:repo", "choices:owner", "choices:repository", "choices:number"]
 
 [execution."forgejo.access"]
 automatic_retry = false
-requires = ["expressions", "http", "dependent-choices", "choices:repo", "choices:owner", "choices:repository"]
+requires = ["expressions", "http", "dependent-choices", "choices:deployKey", "choices:repo", "choices:owner", "choices:repository", "choices:filterKeyId"]
 
 [execution."forgejo.accounts"]
 automatic_retry = false
-requires = ["expressions", "http"]
+requires = ["expressions", "http", "choices:pathId"]
 
 [execution."forgejo.actions"]
 automatic_retry = false
-requires = ["expressions", "http", "choices:repo", "choices:owner", "choices:repository"]
+requires = ["expressions", "http", "choices:repo", "choices:owner", "choices:repository", "choices:pathRunId", "choices:pathArtifactId", "choices:lookupRun", "choices:pathJobId"]
 
 [execution."forgejo.activity"]
 automatic_retry = false
@@ -32,11 +32,11 @@ requires = ["expressions", "http", "dependent-choices", "choices:repo", "choices
 
 [execution."forgejo.admin"]
 automatic_retry = false
-requires = ["expressions", "http", "choices:repo", "choices:owner", "choices:repository"]
+requires = ["expressions", "http", "choices:repo", "choices:owner", "choices:repository", "choices:pathTask", "choices:pathRunnerId"]
 
 [execution."forgejo.branches"]
 automatic_retry = false
-requires = ["expressions", "http", "dependent-choices", "choices:repo", "choices:owner", "choices:repository", "choices:pathBranch"]
+requires = ["expressions", "http", "dependent-choices", "choices:repo", "choices:owner", "choices:repository", "choices:pathBranch", "choices:pathTag"]
 
 [execution."forgejo.commits"]
 automatic_retry = false
@@ -44,11 +44,11 @@ requires = ["expressions", "http", "choices:repo", "choices:owner", "choices:rep
 
 [execution."forgejo.discussion"]
 automatic_retry = false
-requires = ["expressions", "http", "dependent-choices", "choices:repo", "choices:owner", "choices:repository"]
+requires = ["expressions", "http", "dependent-choices", "choices:repo", "choices:owner", "choices:repository", "choices:pathIndex", "choices:pathId", "choices:pathAttachmentId"]
 
 [execution."forgejo.downloads"]
 automatic_retry = false
-requires = ["expressions", "http", "binary-download", "download-envelope", "choices:repo", "choices:owner", "choices:repository"]
+requires = ["expressions", "http", "binary-download", "download-envelope", "choices:repo", "choices:owner", "choices:repository", "choices:pathRunId", "choices:pathArtifactId"]
 
 [execution."forgejo.federation"]
 automatic_retry = false
@@ -60,7 +60,7 @@ requires = ["expressions", "http", "batch", "choices:repo", "choices:owner", "ch
 
 [execution."forgejo.identity"]
 automatic_retry = false
-requires = ["expressions", "http", "dependent-choices"]
+requires = ["expressions", "http", "dependent-choices", "choices:sshKey", "choices:gpgKey", "choices:oauthApp"]
 
 [execution."forgejo.instance"]
 automatic_retry = false
@@ -68,15 +68,15 @@ requires = ["expressions", "http", "batch", "dependent-choices"]
 
 [execution."forgejo.issues"]
 automatic_retry = false
-requires = ["expressions", "http", "dependent-choices", "choices:repo", "choices:owner", "choices:repository"]
+requires = ["expressions", "http", "dependent-choices", "choices:repo", "choices:owner", "choices:repository", "choices:filterPriorityRepoId", "choices:bodyMilestone", "choices:pathIndex", "choices:bodyIndexRequired", "choices:pathAttachmentId"]
 
 [execution."forgejo.members"]
 automatic_retry = false
-requires = ["expressions", "http", "dependent-choices"]
+requires = ["expressions", "http", "dependent-choices", "choices:pathId"]
 
 [execution."forgejo.notifications"]
 automatic_retry = false
-requires = ["expressions", "http", "choices:repo", "choices:owner", "choices:repository"]
+requires = ["expressions", "http", "choices:repo", "choices:owner", "choices:repository", "choices:pathId"]
 
 [execution."forgejo.organizations"]
 automatic_retry = false
@@ -88,11 +88,11 @@ requires = ["expressions", "http"]
 
 [execution."forgejo.people"]
 automatic_retry = false
-requires = ["expressions", "http", "dependent-choices"]
+requires = ["expressions", "http", "dependent-choices", "choices:filterUid"]
 
 [execution."forgejo.planning"]
 automatic_retry = false
-requires = ["expressions", "http", "dependent-choices", "choices:repo", "choices:owner", "choices:repository"]
+requires = ["expressions", "http", "dependent-choices", "choices:planningLabel", "choices:planningMilestone", "choices:repo", "choices:owner", "choices:repository", "choices:pathIdentifier", "choices:pathIndex"]
 
 [execution."forgejo.profile"]
 automatic_retry = false
@@ -100,15 +100,15 @@ requires = ["expressions", "http", "dependent-choices", "choices:repo", "choices
 
 [execution."forgejo.projects"]
 automatic_retry = false
-requires = ["expressions", "http", "choices:repo", "choices:owner", "choices:repository"]
+requires = ["expressions", "http", "choices:repo", "choices:owner", "choices:repository", "choices:pathId"]
 
 [execution."forgejo.protection"]
 automatic_retry = false
-requires = ["expressions", "http", "batch", "choices:repo", "choices:owner", "choices:repository"]
+requires = ["expressions", "http", "batch", "choices:repo", "choices:owner", "choices:repository", "choices:pathId"]
 
 [execution."forgejo.pulls"]
 automatic_retry = false
-requires = ["expressions", "http", "choices:repo", "choices:owner", "choices:repository"]
+requires = ["expressions", "http", "choices:repo", "choices:owner", "choices:repository", "choices:bodyMilestone", "choices:pathIndex"]
 
 [execution."forgejo.quotas"]
 automatic_retry = false
@@ -116,27 +116,27 @@ requires = ["expressions", "http", "batch"]
 
 [execution."forgejo.releases"]
 automatic_retry = false
-requires = ["expressions", "http", "dependent-choices", "choices:repo", "choices:owner", "choices:repository"]
+requires = ["expressions", "http", "dependent-choices", "choices:repo", "choices:owner", "choices:repository", "choices:pathTag", "choices:pathId", "choices:pathAttachmentId"]
 
 [execution."forgejo.reviews"]
 automatic_retry = false
-requires = ["expressions", "http", "dependent-choices", "choices:repo", "choices:owner", "choices:repository"]
+requires = ["expressions", "http", "dependent-choices", "choices:repo", "choices:owner", "choices:repository", "choices:pathIndex", "choices:pathId", "choices:pathComment"]
 
 [execution."forgejo.runners"]
 automatic_retry = false
-requires = ["expressions", "http", "dependent-choices", "choices:repo", "choices:owner", "choices:repository"]
+requires = ["expressions", "http", "dependent-choices", "choices:runnerOrg", "choices:runnerRepo", "choices:runnerUser", "choices:repo", "choices:owner", "choices:repository"]
 
 [execution."forgejo.teams"]
 automatic_retry = false
-requires = ["expressions", "http", "choices:repo", "choices:owner", "choices:repository"]
+requires = ["expressions", "http", "choices:repo", "choices:owner", "choices:repository", "choices:pathId"]
 
 [execution."forgejo.time"]
 automatic_retry = false
-requires = ["expressions", "http", "choices:repo", "choices:owner", "choices:repository"]
+requires = ["expressions", "http", "choices:repo", "choices:owner", "choices:repository", "choices:pathIndex", "choices:pathId"]
 
 [execution."forgejo.uploads"]
 automatic_retry = false
-requires = ["expressions", "http", "binary-upload", "binary-upload-form-data", "binary-upload-raw", "dependent-choices", "choices:repo", "choices:owner", "choices:repository"]
+requires = ["expressions", "http", "binary-upload", "binary-upload-form-data", "binary-upload-raw", "dependent-choices", "choices:uploadComment", "choices:uploadRelease", "choices:repo", "choices:owner", "choices:repository", "choices:pathIndex"]
 
 [execution."forgejo.variables"]
 automatic_retry = false
@@ -144,7 +144,7 @@ requires = ["expressions", "http", "dependent-choices", "choices:repo", "choices
 
 [execution."forgejo.wiki"]
 automatic_retry = false
-requires = ["expressions", "http", "choices:repo", "choices:owner", "choices:repository"]
+requires = ["expressions", "http", "choices:repo", "choices:owner", "choices:repository", "choices:pathPageName"]
 
 [[credential_types]]
 id = "connection"

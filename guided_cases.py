@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import re
 import urllib.request
 from pathlib import Path
 from urllib.parse import parse_qsl, urlsplit
@@ -12,6 +13,35 @@ TOKEN = "fixture-forgejo-guided-sentinel"
 OTHER_TOKEN = "fixture-forgejo-second-instance"
 ROOT = "/forge/api/v1"
 PROJECT = ROOT + "/repos/team/tools"
+
+
+def mcp(call, token, tool, args):
+    body = {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "tools/call",
+        "params": {"name": tool, "arguments": args},
+    }
+    request = urllib.request.Request(
+        call.url + "/mcp",
+        json.dumps(body).encode(),
+        {
+            "Authorization": "Bearer " + token,
+            "Content-Type": "application/json",
+            "Accept": "application/json, text/event-stream",
+            "MCP-Protocol-Version": "2025-06-18",
+        },
+    )
+    with urllib.request.urlopen(request, timeout=15) as response:
+        data = response.read().decode()
+    if not data.startswith("{"):
+        data = next(
+            line[5:]
+            for line in data.splitlines()
+            if line.startswith("data:") and "result" in line
+        )
+    assert "Private text" not in data and TOKEN not in data
+    return json.loads(data)["result"]["structuredContent"]
 
 
 def describe(call, kinds, connection):
@@ -31,46 +61,58 @@ def describe(call, kinds, connection):
         }
         kind = kinds[next(iter(subset.values()))["kind"]]
         args = {"type": kind, "config": {"resource": resource}}
-        body = {
-            "jsonrpc": "2.0",
-            "id": 1,
-            "method": "tools/call",
-            "params": {"name": "describe_node_type", "arguments": args},
-        }
-        req = urllib.request.Request(
-            call.url + "/mcp",
-            json.dumps(body).encode(),
-            {
-                "Authorization": "Bearer " + token,
-                "Content-Type": "application/json",
-                "Accept": "application/json, text/event-stream",
-                "MCP-Protocol-Version": "2025-06-18",
-            },
-        )
-        with urllib.request.urlopen(req, timeout=10) as response:
-            data = response.read().decode()
-        if not data.startswith("{"):
-            data = next(
-                line[5:]
-                for line in data.splitlines()
-                if line.startswith("data:") and "result" in line
-            )
-        info = json.loads(data)["result"]["structuredContent"]
-        fields = {f["name"]: f for f in info["configSchema"]["fields"]}
+        # Since Wormation 0.66 descriptors can span several MCP responses.
+        entries = []
+        credentials = []
+        seen = set()
+        while True:
+            info = mcp(call, token, "describe_node_type", args)
+            assert not info.get("changed")
+            credentials.extend(info.get("credentials", []))
+            chunk = info.get("configSchema", {}).get("fields", [])
+            if chunk and re.match(
+                r"configSchema\.fields\[\d+\]\.", info.get("continues_at", "")
+            ):
+                for key, value in chunk.pop(0).items():
+                    if isinstance(value, list):
+                        entries[-1].setdefault(key, []).extend(value)
+                    else:
+                        entries[-1][key] = value
+            entries.extend(chunk)
+            cursor = info.get("next_cursor")
+            if not cursor:
+                break
+            assert cursor not in seen and len(seen) < 32
+            seen.add(cursor)
+            args["cursor"] = cursor
+        fields = {f["name"]: f for f in entries}
         assert {o["value"] for o in fields["operation"]["options"]} == subset.keys()
         schema = json.loads(Path("src", group.split(".")[1] + ".json").read_text())
         declared = schema.get("lookups", {})
+        targets = {v.get("target", k) for k, v in declared.items()}
         assert {k for k, f in fields.items() if f.get("lookup") == "declared"} == (
-            fields.keys() & declared.keys()
+            fields.keys() & targets
         )
+        for route in declared.values():
+            target = route.get("target")
+            if target not in fields:
+                continue
+            (variant,) = (
+                v
+                for v in fields[target]["lookupVariants"]
+                if v["when"] == route["when"]
+            )
+            assert variant["connection"] == "connection"
+            assert {p["name"] for p in variant["parents"]} == {
+                "operation",
+                *re.findall(r"\{(\w+)\}", route["path"]),
+            }
         for key in fields.keys() & declared.keys():
             path = declared[key]["path"]
             parents = {p["name"] for p in fields[key].get("lookupParents", [])}
-            assert parents == {
-                p for p in ("owner", "repository") if "{" + p + "}" in path
-            }
+            assert parents == set(re.findall(r"\{(\w+)\}", path))
         assert "baseUrl" not in fields
-        assert info["credentials"][0]["types"] == [connection]
+        assert credentials[0]["types"] == [connection]
     print("MCP filtered every resource to its declared operations")
 
 
@@ -101,6 +143,38 @@ def check_lookups(call, kinds, credential, activation, calls, flow):
         grants = [g for g in activation["operations"] if g["operation"] != operation]
         call("PluginService/SetPluginActivation", **dict(activation, operations=grants))
 
+    review = dict(parents, pathIndex="37", pathId="42")
+    reviews = kinds["forgejo.reviews"]
+    expected = [{"label": "src/guide.md", "value": "73", "detail": "73"}]
+    assert lookup("pathComment", node=reviews, parents=review)["choices"] == expected
+    token = call(
+        "AuthService/IssueApiToken",
+        name="Review picker",
+        scopes=["flows:write", "credentials:read"],
+    )["token"]
+    calls.clear()
+    result = mcp(
+        call,
+        token,
+        "lookup_plugin_choices",
+        {
+            "kind": reviews,
+            "field": "pathComment",
+            "parents": review,
+            "credential_id": credential,
+            "flow_id": flow,
+        },
+    )
+    assert result["choices"] == expected and len(calls) == 1
+    lookup(
+        "pathComment",
+        node=reviews,
+        parents=dict(parents, pathIndex="37"),
+        denied="literal",
+    )
+    withhold("choices:pathComment")
+    lookup("pathComment", node=reviews, parents=review, denied="approval")
+    call("PluginService/SetPluginActivation", **activation)
     withhold("choices:repo")
     lookup("repo", denied="approval")
     call("PluginService/SetPluginActivation", **activation)
@@ -117,6 +191,12 @@ def check_lookups(call, kinds, credential, activation, calls, flow):
     assert lookup("owner", search="team")["choices"] == [
         {"label": "team", "value": "team"}
     ]
+    assert lookup("filterUid", node=kinds["forgejo.people"], search="team")[
+        "choices"
+    ] == [{"label": "team", "value": "17"}]
+    assert lookup("pathTask", node=kinds["forgejo.admin"])["choices"] == [
+        {"label": "repo_health_check", "value": "repo_health_check"}
+    ]
     assert lookup("repository", parents={"owner": "team"})["choices"] == [
         {"label": "tools", "value": "tools"}
     ]
@@ -124,6 +204,10 @@ def check_lookups(call, kinds, credential, activation, calls, flow):
     lookup("ref", parents={"owner": "team"}, denied="literal")
     branch = [{"label": "feature/a", "value": "feature/a"}]
     assert lookup("ref", parents=parents, search="feature")["choices"] == branch
+    assert lookup("ref", parents=dict(parents, repository="site"))["choices"] == [
+        {"label": "update", "value": "update"}
+    ]
+    assert calls[0][1] == ROOT + "/repos/team/site/branches"
     assert (
         lookup(
             "pathBranch",
@@ -139,9 +223,35 @@ def check_lookups(call, kinds, credential, activation, calls, flow):
     assert lookup("labelId", parents=parents)["choices"] == [
         {"label": "Review", "value": "42"}
     ]
+    planning = kinds["forgejo.planning"]
+    label = dict(parents, operation="issueGetLabel")
+    milestone = dict(parents, operation="issueEditMilestone")
+    assert lookup("pathId", node=planning, parents=label)["choices"] == [
+        {"label": "Review", "value": "42"}
+    ]
+    withhold("choices:planningLabel")
+    lookup("pathId", node=planning, parents=label, denied="approval")
+    assert lookup("pathId", node=planning, parents=milestone)["choices"] == [
+        {"label": "Next", "value": "73"}
+    ]
+    assert calls[0][1] == PROJECT + "/milestones"
+    call("PluginService/SetPluginActivation", **activation)
     assert lookup("releaseId", parents=parents, search="v3")["choices"] == [
         {"label": "v3", "value": "55"}
     ]
+    for group, field, title in (
+        ("repository", "number", "Merge change"),
+        ("pulls", "pathIndex", "Merge change"),
+        ("issues", "pathIndex", "Track change"),
+        ("comments", "number", "Track change"),
+    ):
+        node = kinds["forgejo." + group]
+        assert lookup(field, node=node, parents=parents, search="change")[
+            "choices"
+        ] == [{"label": title, "value": "37", "detail": "37"}]
+    withhold("choices:number")
+    lookup("number", parents=parents, denied="approval")
+    call("PluginService/SetPluginActivation", **activation)
     withhold("choices:labelId")
     lookup("labelId", parents=parents, denied="approval")
     assert lookup("labels", parents=parents)["choices"][0]["value"] == "Review"
@@ -151,7 +261,8 @@ def check_lookups(call, kinds, credential, activation, calls, flow):
 
 def upgrade(api, call, previous, activation, target, credential, save, run, calls):
     old = api.install(call, previous)
-    assert old["version"] in ("0.1.0", "0.2.0", "1.0.0")
+    assert old["version"] in ("0.1.0", "0.2.0", "1.0.0", "2.0.0")
+    v2 = old["version"] == "2.0.0"
     source = next(k for k in old["kinds"] if ".forgejo.repository@" in k)
     call(
         "PluginService/SetPluginActivation",
@@ -159,9 +270,9 @@ def upgrade(api, call, previous, activation, target, credential, save, run, call
             activation,
             version=old["version"],
             installation=old["installation"],
-            approvedTypes=[],
-            hosts=["git.example.org"],
-            allowCredential=True,
+            approvedTypes=[connection_type(old)] if v2 else [],
+            hosts=[] if v2 else ["git.example.org"],
+            allowCredential=not v2,
             operations=[dict(op, approved=True) for op in old["operations"]],
         ),
     )
@@ -170,8 +281,8 @@ def upgrade(api, call, previous, activation, target, credential, save, run, call
     legacy = call(
         "CredentialService/CreateCredential",
         name="Legacy Forgejo",
-        type="forgejoApi",
-        fields={"baseUrl": BASE, "token": TOKEN},
+        type=connection_type(old) if v2 else "forgejoApi",
+        fields={"origin" if v2 else "baseUrl": BASE, "token": TOKEN},
     )["credential"]["id"]
     config = {
         "baseUrl": BASE,
@@ -180,13 +291,17 @@ def upgrade(api, call, previous, activation, target, credential, save, run, call
         "credential": legacy,
         "operation": "repository",
     }
-    if old["version"] == "1.0.0":
+    if v2:
+        del config["baseUrl"]
+    if old["version"] == "1.0.0" or v2:
         config["resource"] = "repositories"
     flow["nodes"].append(
         {"id": "read", "type": source, "configJson": json.dumps(config)}
     )
     flow["edges"] = [{"from": start["id"], "to": "read"}]
     original = save(call, flow)
+    if v2:
+        assert run(call, original, [{}], "read") == [{"name": "tools"}]
     published = call(
         "VersionService/PublishFlow",
         flowId=flow["id"],
@@ -200,9 +315,9 @@ def upgrade(api, call, previous, activation, target, credential, save, run, call
         flow=published,
         selection=[selection],
     )
-    assert not blocked.get("review") and not calls
+    assert not calls and (v2 or not blocked.get("review"))
     replacement = dict(config, credential=credential, resource="repositories")
-    del replacement["baseUrl"]
+    replacement.pop("baseUrl", None)
     if old["version"] == "0.1.0":
         replacement["useRawData"] = True
     review = call(
@@ -232,6 +347,8 @@ def upgrade(api, call, previous, activation, target, credential, save, run, call
         expectedDraftVersion=updated["draftVersion"],
     )["flow"]
     assert restored["nodes"] == original["nodes"] and len(calls) == 1
+    if v2:
+        assert run(call, restored, [{}], "read") == [{"name": "tools"}]
     print(old["version"], "manual draft upgrade and restore passed")
 
 
@@ -257,6 +374,9 @@ def check(api, args, save, run):
         calls.append((method, path, query, body))
         if mode == "lookups":
             assert method == "GET" and not raw
+            if path == PROJECT + "/pulls/37/reviews/42/comments":
+                assert not query
+                return 200, [{"id": 73, "path": "src/guide.md", "body": "Private text"}]
             page = dict(query)["page"]
             assert query[-2:] == [("page", page), ("limit", "25")]
             if path == ROOT + "/repos/search":
@@ -268,11 +388,25 @@ def check(api, args, save, run):
             routes = {
                 ROOT + "/users/search": (
                     [("q", "team")],
-                    {"data": [{"login": "team"}]},
+                    {"data": [{"login": "team", "id": 17}]},
                 ),
+                ROOT + "/admin/cron": ([], [{"name": "repo_health_check"}]),
+                ROOT + "/repos/team/site/branches": ([], [{"name": "update"}]),
                 ROOT + "/users/team/repos": ([], [{"name": "tools"}]),
                 PROJECT + "/branches": ([], [{"name": "main"}, {"name": "feature/a"}]),
                 PROJECT + "/labels": ([], [{"id": 42, "name": "Review"}]),
+                PROJECT + "/milestones": (
+                    [("state", "all")],
+                    [{"id": 73, "title": "Next"}],
+                ),
+                PROJECT + "/issues": (
+                    [("state", "all")],
+                    [{"id": 901, "number": 37, "title": "Track change"}],
+                ),
+                PROJECT + "/pulls": (
+                    [("state", "all")],
+                    [{"id": 902, "number": 37, "title": "Merge change"}],
+                ),
                 PROJECT + "/releases": ([("q", "v3")], [{"tag_name": "v3", "id": 55}]),
             }
             expected_query, result = routes[path]

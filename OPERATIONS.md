@@ -1,10 +1,12 @@
 # Forgejo operation index
 
-455 of 512 operations have request mappings. See PROVENANCE.md for verification limits.
+454 of 512 operations have request mappings. See PROVENANCE.md for verification limits.
 
 Lists emit one item per entry. Check the count before connecting writes. Use `{{ $json.id }}` for an ID, `{{ $json.number }}` for an issue number, and `{{ $json.binary.id }}` for a download. Raw mode returns one page.
 
 Choose a saved Forgejo connection with the listed token permissions. Instance and repository policies can require additional permissions. Unavailable operations have no node or request mapping.
+
+See [Troubleshooting](README.md#troubleshooting) for missing scopes, disabled features, rejected files, paging limits and safe recovery after uncertain writes.
 
 ## ActionRun
 
@@ -1762,6 +1764,8 @@ Unavailable: Requires a protected binding for sensitive inputs or results.
 
 `PUT /repos/{owner}/{repo}/flags/{flag}` · Write access to repository
 
+Enable repository flags. Also requires an administrator and the matching `read:admin` or `write:admin` scope.
+
 `forgejo.activity` → Flags → Add a flag to a repository. Output: one result.
 
 ## repoAddPushMirror
@@ -1809,6 +1813,8 @@ Unavailable: Requires a protected binding for sensitive inputs or results.
 ## repoCheckFlag
 
 `GET /repos/{owner}/{repo}/flags/{flag}` · Read access to repository
+
+Enable repository flags. Also requires an administrator and the matching `read:admin` or `write:admin` scope.
 
 `forgejo.activity` → Flags → Check if a repository has a given flag. Output: one boolean value.
 
@@ -1934,6 +1940,8 @@ Filters: `name` (string).
 
 `DELETE /repos/{owner}/{repo}/flags` · Write access to repository
 
+Enable repository flags. Also requires an administrator and the matching `read:admin` or `write:admin` scope.
+
 `forgejo.activity` → Flags → Remove all flags from a repository. Output: one result.
 
 ## repoDeleteAvatar
@@ -1969,6 +1977,8 @@ Filters: `name` (string).
 ## repoDeleteFlag
 
 `DELETE /repos/{owner}/{repo}/flags/{flag}` · Write access to repository
+
+Enable repository flags. Also requires an administrator and the matching `read:admin` or `write:admin` scope.
 
 `forgejo.activity` → Flags → Remove a flag from a repository. Output: one result.
 
@@ -2484,6 +2494,8 @@ Filters: `page` (integer), `limit` (integer).
 
 `GET /repos/{owner}/{repo}/flags` · Read access to repository
 
+Enable repository flags. Also requires an administrator and the matching `read:admin` or `write:admin` scope.
+
 `forgejo.activity` → Flags → List a repository's flags. Output: one item per entry.
 
 ## repoListGitHooks
@@ -2665,6 +2677,8 @@ Unavailable: Requires a protected binding for sensitive inputs or results.
 ## repoReplaceAllFlags
 
 `PUT /repos/{owner}/{repo}/flags` · Write access to repository
+
+Enable repository flags. Also requires an administrator and the matching `read:admin` or `write:admin` scope.
 
 `forgejo.activity` → Flags → Replace all flags of a repository. Output: one result.
 
@@ -3050,7 +3064,7 @@ Filters: `page` (integer), `limit` (integer).
 
 `POST /user/keys` · Write access to user
 
-`forgejo.identity` → Keys → Create a public key. Output: one result.
+Unavailable: Retired in v3. Forgejo 17.0.4 requires Basic or reverse-proxy authentication for personal SSH key creation. Manage keys in Forgejo account settings.
 
 ## userCurrentPutFollow
 

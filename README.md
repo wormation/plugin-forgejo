@@ -1,13 +1,14 @@
 # Forgejo for Wormation
 
-## Guided catalog · 2.0.0
+## Guided catalog · 3.0.0
 
-Forgejo 2.0.0 supports **455 operations across 35 node types** with a single
+Forgejo 3.0.0 maps **454 operations across 35 node types** with a single
 plugin-defined access token connection. Upgrade the server, editor and all
-workers to **Wormation 0.62.0 or later** before installing this version. The
+workers to **Wormation 0.68.0 or later** before installing this version. The
 [operation index](OPERATIONS.md) lists each selector, filter and result
-and explains why 57 of the [512 inventoried operations](PROVENANCE.md)
-are unavailable.
+and explains why 58 of the [512 inventoried operations](PROVENANCE.md)
+are unavailable. **Upgrading from v2?** [Remove personal SSH key creation
+from the draft](#draft-upgrades) before switching versions.
 `smoke.json` contains five inactive drafts pinned to a specific component.
 Use a disposable Forgejo instance for testing.
 
@@ -47,7 +48,7 @@ write directly in Forgejo before retrying.
 ### Look up values
 
 Select your connection first. In **Manage capabilities**, review each
-`choices:<field>` permission for the node type and version you use. Each
+`choices:<key>` permission for the node type and version you use. Each
 **Look up**, search refresh or next page makes one authenticated GET under
 the connection's installation path. Only the chosen value goes into the
 draft. Opening a node or running a workflow makes no lookup requests.
@@ -61,15 +62,54 @@ draft. Opening a node or running a workflow makes no lookup requests.
 | Issue labels | `choices:labels` | `/repos/{owner}/{repository}/labels` | One label name; type a comma-separated list for several |
 | Pull request label | `choices:labelId` | `/repos/{owner}/{repository}/labels` | Decimal ID |
 | Release attachments | `choices:releaseId` | `/repos/{owner}/{repository}/releases` | Decimal ID selected by tag |
+| Pull request or review | `choices:number` or `choices:pathIndex` | `/repos/{owner}/{repository}/pulls` | Pull request number by title |
+| Review comment | `choices:pathComment` | `/repos/{owner}/{repository}/pulls/{pathIndex}/reviews/{pathId}/comments` | Select the file path and decimal comment ID. The picker omits comment text. |
+| Comments and issue threads | `choices:number` or `choices:pathIndex` | `/repos/{owner}/{repository}/issues` | Issue or pull request number by title |
+| User ID filter | `choices:filterUid` | `/users/search` | Numeric account ID by login |
+| Administrator cron task | `choices:pathTask` | `/admin/cron` | Task name; review the target instance before running |
+| Related issue | `choices:bodyIndexRequired` | `/repos/{bodyOwnerRequired}/{bodyRepoRequired}/issues` | Issue number in the related repository |
+| Job | `choices:lookupRun`, `choices:pathJobId` | `/repos/{owner}/{repository}/actions/runs` then `/repos/{owner}/{repository}/actions/runs/{lookupRun}/jobs` | Choose a run to browse jobs. Only the job ID is used to execute a job action. |
+
+Both number lists include closed records. Select by title and check the number
+beside it. Map `{{ $json.number }}` when automating a list. The service-wide
+`id` belongs to a different sequence. For comments, select either an issue
+or a pull request. Some issue actions only apply to issues.
+
+Other pickers cover milestones, tags, wiki pages, runs, artifacts, organization
+labels, keys, teams, repositories, notifications, reviews, time entries, tag
+protection rules and attachments. For an attachment, choose the parent issue,
+comment or release first. Review each route and its returned fields in Manage
+capabilities. A grant applies to one field on one node type and version.
+
+For shared ID fields the selected operation determines the list. Review
+each route separately. For instance, approving `choices:planningLabel`
+leaves milestone access disabled until `choices:planningMilestone` is granted.
+
+| Node | Permission keys after `choices:` | List used |
+|---|---|---|
+| Planning | `planningLabel`, `planningMilestone` | Repository labels or milestones |
+| Uploads | `uploadComment`, `uploadRelease` | Issue comments or releases |
+| Identity | `sshKey`, `gpgKey`, `oauthApp` | Your public SSH keys, GPG keys or OAuth applications |
+| Access | `deployKey` | Repository deploy keys, only for reading or deleting a key |
+| Runners | `runnerUser`, `runnerOrg`, `runnerRepo` | Runners registered to the selected account, organization or repository |
+
+Enter IDs for hooks and token revocation manually;
+those lists can contain private data. Never copy a token into an ID field.
+For a review comment, choose the owner and repository separately, then
+choose the pull request number and review ID. Use **Look up Review comment ID**
+or map `{{ $json.id }}` from List pull review comments. Forgejo returns this
+list in one response. Find authentication source IDs in site administration.
+Enter arrays of label or team IDs as JSON, e.g. `[4,7]`.
 
 Use **Owner/Repository** to search across repositories. For dependent
 lookups, choose **Owner and repository**, then set literal values for
 both fields. For example, choose `team`, then `tools`, then look up
 `feature/a` under **Code → Download repository file**. Review dependent
-values after changing the connection or repository. You can always type
+values after changing the connection, operation or repository. After reloading
+a saved draft, recheck the ID before enabling a write. You can always type
 or map values, including tags and commit hashes, without lookup grants.
 
-Pages request 25 results. Owner, combined repository and release searches
+Paged lookups request 25 results. Owner, user ID, repository and release searches
 send `q` to Forgejo. Other searches filter the current page; check the
 next page even if no rows match. If access is denied, use manual entry or
 check the connection's scopes and the field grant.
@@ -99,13 +139,54 @@ before enabling any destructive step.
 - For commit status requests on subpath installations, use a commit SHA
   when the branch name contains `/`. These endpoints require an encoded
   slash, which the host rejects under a credential's service path.
-- Operations requiring Basic authentication, job tokens, federation
-  signatures or protected handling of sensitive input and output are
-  excluded. Keep existing workflows using those operations on v1.
+- The 58 exclusions cover routes requiring Basic or reverse-proxy authentication, job tokens,
+  federation signatures or protected handling of sensitive data. The personal SSH key
+  restriction below was discovered after v2.0.0.
   An administrator with an appropriately scoped token can still revoke
   a user's token by numeric ID via the separate admin endpoint.
 
+### Troubleshooting
+
+**SSH key creation:** Forgejo 17.0.4 deliberately rejects personal access
+tokens for `POST /user/keys` (`userCurrentPostKey`). Even `write:user`
+returns 401. Version 3 removes this selector. Manage personal SSH keys through
+Forgejo's account settings. Never enter a password in the token field.
+
+| Symptom | What to check |
+|---|---|
+| Test connection or a read returns 401 | Use the installation root without `/api/v1`. Replace a revoked or expired token and include `read:user` for the connection test. |
+| 403 or missing choices | Check the field grant, token scopes and the account's role on the repository. Creating issues requires `write:issue`. Use `read:notification` for notifications and `read:activitypub` for the instance actor. Keep administrator grants separate. |
+| 404 for a known record | Check visibility with the same account. Verify the owner, repository and local number. Enable federation or quotas for their APIs. Enable the wiki and create the first page before listing it. |
+| Find my work fails on one repository | The example requests pull requests for every repository. Filter out empty repositories and those with pull requests disabled before the second step. |
+| 422 for an attachment | Check the permitted extension and media type, filename and attachment settings. Try a small `.txt` file with `text/plain`. Confirm that the previous step supplied `binary.id`. |
+| 429 | Stop refreshing choices and wait for the service or host limit to reset. Resume with fewer concurrent requests. |
+| 503, timeout or unknown write outcome | Check service health and inspect the target directly. Verify whether the issue, comment or attachment already exists before retrying. An upload over 5,000,000 bytes may also report an unknown outcome. |
+| Request or output limit | Reduce page size for large responses. If more than 16 requests are needed, turn off Return all pages and advance Page in a bounded Loop. Split large input batches. |
+
+JSON responses are limited to 2 MiB each. Each invocation can emit at most
+100,000 items and 16 MiB of serialized JSON including separators. These are
+ceilings; host memory, fuel and time limits also apply. Downloads share a
+64 MiB budget per invocation. Both raw and multipart uploads allow 5,000,000
+file bytes and a 64 KiB reply. Lower instance limits take precedence.
+
 ### Draft upgrades
+
+**From v2:** Keep v2.0.0 enabled for existing pins and rollback. In a draft,
+check **Account keys and email → Keys** for `userCurrentPostKey`. Remove
+that step and review any downstream references to its result. Complete the
+key setup in Forgejo before running the revised flow. A stale selection
+fails before sending a request. The editor or server may report
+`choose a valid operation for resource`. The administrator and repository key actions
+have different permissions and targets; no automatic substitution occurs.
+Listing, reading and deleting personal SSH keys remain available.
+
+The other 454 operations retain their selectors and fields. Review the new
+version's permissions and select the equivalent Forgejo connection if prompted.
+Test a draft, check repository-local numbers, and publish only after verifying
+the results. Version 3 accepts JSON-LD on the instance actor route in
+addition to JSON.
+
+**From v1 and earlier:**
 
 Keep previous releases installed for existing flows. In a separate draft,
 choose **Review plugin upgrades → Target configuration (JSON)**. Remove
@@ -122,9 +203,10 @@ to roll back and avoid replaying writes.
 
 ### Reproduce locally
 
-The standalone build uses SDK 0.6.0 with `guest-v3` and `forms`.
+The standalone build uses SDK 0.8.0 with `guest-v3` and `forms`.
 `check_sdk.py` verifies the same sources against the packaged SDK in
-a temporary directory.
+a temporary directory. Supply the matching 0.8.0 `release.json` and
+`wormation-plugin-sdk-0.8.0.crate` in the distribution directory.
 
 ```sh
 python3 -B catalog.py --check
@@ -137,8 +219,8 @@ sh build.sh
 wasm-tools component wit plugin.wasm
 core=../../wormation
 "$core/target/debug/wormation-server" plugin pack --manifest manifest.toml \
-  --component plugin.wasm --output target/forgejo-2.0.0.wormation-plugin
-python3 -B parity.py --wormation "$core" --bundle target/forgejo-2.0.0.wormation-plugin \
+  --component plugin.wasm --output target/forgejo-3.0.0.wormation-plugin
+python3 -B parity.py --wormation "$core" --bundle target/forgejo-3.0.0.wormation-plugin \
   --export-smoke target/local-smoke.json
 python3 -B forgejo_probe.py
 python3 -B check_sdk.py ../../plugin-sdk/dist "$core/target/debug/wormation-server"
@@ -147,7 +229,7 @@ python3 -B check_sdk.py ../../plugin-sdk/dist "$core/target/debug/wormation-serv
 Use a fresh pack output path. `parity.py` requires the core debug server,
 loopback fixture worker, `buf`, Python 3.11+ and Docker.
 The direct GPG probe also needs `gpg`. Add `--previous-bundle PATH` to
-verify an upgrade from 0.1.0, 0.2.0 or 1.0.0 and a restore. For a published bundle,
+verify an upgrade from 0.1.0, 0.2.0, 1.0.0 or 2.0.0 and a restore. For a published bundle,
 add `--marketplace` to verify its origin and digest through the Marketplace.
 When the digest changes,
 use `--export-smoke smoke.json` to save the tested examples and run again
@@ -159,8 +241,14 @@ the other mappings against the pinned API and records their IDs and the
 bundle digest in `target/expanded-results.json`. `--expanded-only` runs
 that second suite in isolation. See [the usability test script](USABILITY.md).
 
+For the live candidate check, use the [Forgejo test bench](bench/README.md)
+with this checkout, the freshly packed bundle and the published v2.0.0 bundle.
+The matrix compares installed selectors with `src/routes.json` and requires
+one successful service result per operation. The installed loopback check
+also submits the retired v2 selector and expects failure with no HTTP request.
+
 The tag workflow requires `REQUIRE_FULL_CATALOG=1 python3 -B test_contract.py`.
-Keep the 455-operation execution check, the
+Keep the 454-operation execution check, the
 participant review, sensitive-route review and release approval as separate
 requirements before tagging.
 

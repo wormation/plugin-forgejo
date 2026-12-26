@@ -77,6 +77,11 @@ impl api::exports::wormation::node::node::Guest for Forgejo {
             .get("operation")
             .and_then(Value::as_str)
             .unwrap_or("issues");
+        if key == "userCurrentPostKey" {
+            return Err(NodeError::Config(
+                "Personal SSH key creation was retired in v3. Remove this step and manage keys in Forgejo account settings.".into(),
+            ));
+        }
         let route: Value = serde_json::from_str(
             registry::route(key)
                 .ok_or_else(|| NodeError::Config("Select a supported operation".into()))?,
@@ -230,6 +235,9 @@ fn response(reply: host::HttpResponse, raw: bool) -> Result<Response, String> {
     if !(200..300).contains(&reply.status) {
         return Err(calls::http_error(reply.status));
     }
+    if reply.body.len() > JSON_LIMIT as usize {
+        return Err("Forgejo JSON response exceeds 2 MiB".into());
+    }
     let body: Value = if reply.body.is_empty() {
         Value::Null
     } else {
@@ -357,6 +365,35 @@ mod tests {
                 (origin.index, serde_json::from_str(&row.item).unwrap())
             })
             .collect()
+    }
+
+    #[test]
+    fn retired_personal_key_creation_cannot_fall_back_to_another_action() {
+        assert!(registry::route("userCurrentPostKey").is_none());
+        let ctx = Context {
+            node_id: "step".into(),
+            run_id: "fixture".into(),
+            config: json!({"operation":"userCurrentPostKey", "resource":"keys",
+                           "confirm_userCurrentPostKey":"userCurrentPostKey"})
+            .to_string(),
+            batch: None,
+            inputs: vec![],
+            resumed: false,
+            collect_item_errors: false,
+        };
+        assert!(matches!(
+            Forgejo::execute("forgejo.identity".into(), ctx),
+            Err(NodeError::Config(message)) if message.contains("retired in v3")
+        ));
+    }
+
+    #[test]
+    fn json_response_budget_includes_whitespace() {
+        let mut bytes = vec![b' '; JSON_LIMIT as usize];
+        bytes[..2].copy_from_slice(b"{}");
+        assert!(response(reply(200, &bytes), false).is_ok());
+        bytes.push(b' ');
+        assert!(response(reply(200, &bytes), true).is_err());
     }
 
     #[test]

@@ -1,0 +1,27 @@
+{
+	auto_https off
+	admin off
+}
+(service) {
+	tls /bench/server.crt /bench/server.key
+	reverse_proxy {args[0]}
+}
+https://forgejo.bench.test {
+	import service forgejo:3000
+}
+https://peer.bench.test {
+	import service peer:3000
+}
+https://legacy.bench.test {
+	import service legacy:3000
+}
+# Error answers for the check of error messages.
+https://limit.bench.test {
+	tls /bench/server.crt /bench/server.key
+	header Retry-After 60
+	respond "Too many requests" 429
+}
+https://down.bench.test {
+	tls /bench/server.crt /bench/server.key
+	respond "Down for maintenance" 503
+}

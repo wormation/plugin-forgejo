@@ -18,12 +18,38 @@ neither an execution grant nor a claim of passing integration tests.
 The declared 512 operations include 10 deprecated operations. There are 141
 array responses, 104 page/limit pairs, one page/per_page and one page-only
 route. Only the first tag counts. No fetch or schema interpretation takes
-place in a workflow. Version 2 maps 455 operations. The remaining 57
-appear only in the inventory and index: two require Basic authentication,
+place in a workflow. Version 3 maps 454 operations. The remaining 58
+appear only in the inventory and index: three require Basic or reverse-proxy authentication,
 one needs a job token, ten use federation signatures and 44 require
 protected handling of sensitive inputs or results.
 
 ## API observations and version boundaries
+
+The 2.1 candidate bench found an authentication restriction missing from
+the snapshot. On 17.0.4 both an administrator and a regular account with
+`write:user` received 401 `auth method not allowed` on `POST /user/keys`.
+The [router](https://codeberg.org/forgejo/forgejo/src/tag/v17.0.4/routers/api/v1/api.go)
+requires `reqBasicOrRevProxyAuth()` for `user.CreatePublicKey`. The token
+connection cannot satisfy it. Version 3 retires `userCurrentPostKey` and
+keeps the original endpoint in the inventory as unavailable. A separately
+seeded public key allows independent read and delete tests.
+
+The generated routes retain the documented success codes and additionally
+recognize these 17.0.4 responses:
+
+| Operation | Observed receipt |
+|---|---|
+| `adminRemoveRuleFromQuotaGroup`, `unlinkPackage` | 204, empty |
+| `issueRemoveIssueBlocking`, `issueRemoveIssueDependencies` | 201, issue object |
+| `repoTransfer` to a user who must accept | 201, repository with pending transfer |
+| `repoApplyDiffPatch` with a plain unified diff | 201, file response |
+
+The instance actor returns a profiled JSON-LD document on both 15.0.2
+and 17.0.4. Only this route also accepts `application/ld+json`. Empty GPG
+signing key responses can have no media type. Some list endpoints return
+JSON `null` when empty, including job searches, timelines, reactions and
+issue templates. `src/calls.rs` limits this exception to named routes;
+raw mode retains `null` and direct mode emits zero rows.
 
 The `AccessToken` and `OAuth2Application` header descriptions alone cannot
 establish where issued secrets appear. The core disposable Forgejo probe
@@ -88,6 +114,7 @@ fixed inactive token. A fresh Actions job token read its own run. The
 returned 200 with the verified key. Other direct checks covered disabled
 webhooks at all four scopes, account creation and reset, Git hook reads
 and edit, a private import, and push mirror creation, list and get.
-The installed v2 matrix uses synthetic responses for the 455 supported
-operations. The direct probes also cover excluded operations to document
-why they need additional safeguards.
+`parity.py` uses synthetic responses for the 454 supported operations.
+The [separate live matrix](bench/README.md) runs each operation through
+the installed plugin on a disposable Forgejo instance. Direct probes also
+cover excluded operations to document why they need additional safeguards.

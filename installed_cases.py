@@ -142,6 +142,12 @@ def response(spec, op, source):
             "application/x-ndjson",
             [{"n": 1}, {"n": 2}],
         )
+    elif op == "activitypubInstanceActor":
+        reply, mime, expected = (
+            row,
+            'application/ld+json; profile="https://www.w3.org/ns/activitystreams"',
+            [row],
+        )
     elif operation.get("produces") == ["application/ld+json"]:
         reply, mime, expected = row, "application/ld+json", [row]
     elif operation.get("produces") in (["text/html"], ["text/plain"]):
@@ -233,6 +239,29 @@ def check(api, args, run):
             type=connection,
             fields={"origin": BASE, "token": TOKEN},
         )["credential"]["id"]
+        # A stale v2 node must fail before dispatch, even with its former confirmation.
+        retired = "userCurrentPostKey"
+        assert retired not in routes
+        stale = {
+            "credential": account,
+            "resource": "keys",
+            "operation": retired,
+            "confirm_" + retired: retired,
+            "payloadMode": "fields",
+            "bodyTitleRequired": "Old draft",
+            "bodyKeyRequired": "fixture",
+        }
+        try:
+            api.run(call, kinds["forgejo.identity"], stale, [{}])
+        except RuntimeError as err:
+            # The pinned host validates dependent choices before guest dispatch.
+            assert "RunService/StartRun" in str(err) and "invalid_argument" in str(err)
+            assert "choose a valid operation for resource" in str(err)
+            assert TOKEN not in str(err)
+        else:
+            raise AssertionError("host accepted a retired operation")
+        assert not sent
+        print("Retired personal SSH key selector failed without HTTP")
         for op, route in routes.items():
             if not route.get("group"):
                 continue

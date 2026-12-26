@@ -66,7 +66,7 @@ LABELS = {
 }
 # These endpoints require a different authentication scheme or host-managed
 # handling of sensitive input and output. Never expose them via raw HTTP.
-BASIC = {"userCreateToken", "userDeleteAccessToken"}
+BASIC = {"userCreateToken", "userDeleteAccessToken", "userCurrentPostKey"}
 PROTECTED = {
     "getVerificationToken",
     "userVerifyGPGKey",
@@ -253,7 +253,12 @@ def classify(row):
             "issueEditCommentDeprecated": "issueEditComment",
             "userTrackedTimes": "repoTrackedTimes",
         }.get(op, "register" + op.split("Get")[0].capitalize() + "Runner")
-    if op in BASIC:
+    if op == "userCurrentPostKey":
+        row["blocked"] = (
+            "Retired in v3. Forgejo 17.0.4 requires Basic or reverse-proxy authentication "
+            "for personal SSH key creation. Manage keys in Forgejo account settings."
+        )
+    elif op in BASIC:
         row["blocked"] = "Requires Basic authentication."
     elif op == "getActionsRun":
         row["blocked"] = "Requires an Actions job token."

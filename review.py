@@ -1,6 +1,7 @@
 """Launch the guided tasks on a disposable tenant with synthetic Forgejo data."""
 
 import argparse
+import hashlib
 import json
 import os
 import socket
@@ -31,7 +32,7 @@ class Fixture:
         params = parse_qs(parts.query)
         if method == "POST":
             body = json.loads(raw)
-            if path in {PROJECT + f"/issues/{i}/comments" for i in [3, 7]}:
+            if path in {PROJECT + f"/issues/{i}/comments" for i in [3, 7, 8]}:
                 self.comments += 1
                 print("Simulated comments:", self.comments, flush=True)
                 return 201, {"id": self.comments, "body": body["body"]}
@@ -54,18 +55,16 @@ class Fixture:
                 "number": i,
                 "title": title,
                 "state": "open",
-                "labels": [{"name": "Review"}],
+                "labels": [{"name": label}],
             }
-            for i, title in [
-                (3, "Check the installation instructions"),
-                (7, "Review the release notes"),
+            for i, title, label in [
+                (3, "Check the installation instructions", "Review"),
+                (7, "Review the release notes", "Review"),
+                (8, "Update the quick start", "Docs"),
             ]
+            if not params.get("labels") or params["labels"] == [label]
         ]
-        if (
-            params.get("state") == ["closed"]
-            or params.get("type") == ["pulls"]
-            or params.get("labels", ["Review"]) != ["Review"]
-        ):
+        if params.get("state") == ["closed"] or params.get("type") == ["pulls"]:
             issues = []
         if path == PROJECT + "/raw/src/guide.md" and params.get("ref") != ["feature/a"]:
             return 404, {}
@@ -85,19 +84,25 @@ class Fixture:
             PROJECT + "/issues": issues,
             PROJECT + "/pulls": [{"number": 9, "title": "Fix the guide"}],
             PROJECT + "/pulls/9": {"number": 9, "title": "Fix the guide"},
-            PROJECT + "/labels": [{"name": "Review", "id": 42}],
+            PROJECT + "/labels": [
+                {"name": "Review", "id": 42},
+                {"name": "Docs", "id": 43},
+            ],
             PROJECT + "/releases": [{"id": 55, "tag_name": "v3.0"}],
             PROJECT + "/branches": [{"name": "feature/a"}, {"name": "main"}],
             PROJECT + "/actions/runs": {
                 "workflow_runs": [
                     {
-                        "title": "Build Linux",
-                        "status": "failure",
-                        "html_url": BASE + "/team/tools/actions/runs/12",
+                        "title": title,
+                        "status": status,
+                        "html_url": f"{BASE}/team/tools/actions/runs/{run}",
                     }
+                    for run, title, status in [
+                        (12, "Build Linux", "failure"),
+                        (11, "Run tests", "success"),
+                    ]
+                    if not params.get("status") or params["status"] == [status]
                 ]
-                if params.get("status", ["failure"]) == ["failure"]
-                else []
             },
             PROJECT + "/releases/latest": {
                 "id": 55,
@@ -132,6 +137,8 @@ def main():
     with api.tenant(fixture.respond) as call, tempfile.TemporaryDirectory() as cache:
         plugin = api.install(call, args.bundle)
         assert set(kinds.values()) == set(plugin["kinds"])
+        print("Bundle SHA-256:", hashlib.sha256(args.bundle.read_bytes()).hexdigest())
+        print("Component SHA-256:", plugin["digest"])
         connection = connection_type(plugin)
         call(
             "PluginService/SetPluginActivation",
@@ -188,10 +195,26 @@ def main():
                         "address": "combined",
                         "repo": "team/tools",
                     }
-                    result = api.run(call, kinds["forgejo.repository"], config, [{}])
-                    assert [
-                        row["number"] for row in json.loads(result["itemsJson"])
-                    ] == [3, 7]
+
+                    def read(**options):
+                        result = api.run(
+                            call,
+                            kinds["forgejo.repository"],
+                            {**config, **options},
+                            [{}],
+                        )
+                        assert result["status"] == "succeeded"
+                        return json.loads(result.get("itemsJson") or "[]")
+
+                    assert [row["number"] for row in read()] == [3, 7, 8]
+                    review = read(labels="Review")
+                    assert [row["number"] for row in review] == [3, 7]
+                    assert not read(state="closed", labels="Review")
+                    runs = {"resource": "actions", "operation": "ListActionRuns"}
+                    assert len(read(**runs)) == 2
+                    assert [r["title"] for r in read(**runs, status="failure")] == [
+                        "Build Linux"
+                    ]
                     config.update(
                         operation="issueCreateComment",
                         number="{{ $json.number }}",
@@ -202,9 +225,9 @@ def main():
                         call,
                         kinds["forgejo.comments"],
                         config,
-                        [{"number": 3, "title": "review"}],
+                        review,
                     )
-                    assert result["status"] == "succeeded" and fixture.comments == 1
+                    assert result["status"] == "succeeded" and fixture.comments == 2
                     print("Review environment ready; closing test session")
                 else:
                     print(
